@@ -11,7 +11,12 @@ Everything you type can be copied and pasted.
 the official Conan server inside a sealed container. Once started, it keeps running, updates
 itself, and saves your progress automatically.
 
+**Part 1 of this guide (Steps 1–6) gets you playing. Part 2 turns that into the
+recommended long-term setup** — settings, safety, and the jobs that run by themselves.
+
 ---
+
+# Part 1 — From zero to playing
 
 ## Before you start — 3 things to check
 
@@ -20,14 +25,12 @@ Look at the top-right corner of your screen (menu bar): if you see a blue **whal
 Docker is running — skip to *Step 3*.
 
 **2. Are you on an Apple Silicon Mac?**
-Click the  logo → "About This Mac" → "Chip" should say **Apple M1/M2/M3/M4**.
+Click the Apple logo → "About This Mac" → "Chip" should say **Apple M1/M2/M3/M4**.
 
 **3. Which "port" is what?**
 Your server talks on port numbers (like apartment doors). You don't need to change any
 of them — this guide sets everything up with the defaults (7777, 7778, 27015). Just know
 these numbers for later, when friends want to connect.
-
----
 
 ## Step 1 — Install Docker Desktop (5 minutes)
 
@@ -50,8 +53,6 @@ these numbers for later, when friends want to connect.
 > built-in translation tool that lets your Mac run it anyway. Without this switch, the
 > server cannot start.
 
----
-
 ## Step 2 — Open the Terminal
 
 **What is the Terminal?** A window where you give the Mac direct text commands. You will
@@ -68,8 +69,6 @@ them one after another.
 
 > Tip: if a command runs and nothing seems to happen for a minute — that's normal.
 > Waiting is part of computing. The next step tells you what to expect.
-
----
 
 ## Step 3 — Download the server project (1 minute)
 
@@ -103,8 +102,6 @@ You should see names like `run.sh`, `README.md`, `.env`. If yes — perfect, con
 - `git: command not found` → a popup offered to install developer tools; accept, wait, then paste the block again.
 - `Password is incorrect` → try once more; Mac passwords are case-sensitive.
 
----
-
 ## Step 4 — Give your server a name and a password (2 minutes)
 
 1. Copy this, paste it, press **Enter**:
@@ -126,7 +123,7 @@ CONAN_SERVER_PASSWORD=
 - Type your server name after `CONAN_SERVER_NAME=` — e.g. `CONAN_SERVER_NAME=Peters Fun Server`.
 - Type a password after `CONAN_SERVER_PASSWORD=` — make it something you'll remember,
   players must enter it to join.
-- Ignore everything else in the file for now.
+- Ignore everything else in the file for now (Part 2 fills in the favourites).
 
 **Save:** press **Ctrl + O**, then **Enter**. **Leave the editor:** press **Ctrl + X**.
 
@@ -134,8 +131,6 @@ CONAN_SERVER_PASSWORD=
 
 > In plain words: this file is your server's "settings card": name, password, how many
 > players may join, how fast the world plays. Every empty = sensible default.
-
----
 
 ## Step 5 — Start your server (5–10 minutes)
 
@@ -175,8 +170,6 @@ There it is — your server is listening and waiting for players. 🎉
 
 Leave the log view with **Ctrl + C** (that only detaches the viewer — the server keeps running).
 
----
-
 ## Step 6 — Play
 
 **On this same Mac:**
@@ -203,44 +196,115 @@ friends type your public address + `:7777`.
 
 ---
 
-## What your server does by itself from now on
+# Part 2 — Recommended setup (what we run in production)
 
-You don't need to do anything. These helper jobs installed themselves:
+Part 1 got you a working out-of-the-box server. This part makes it the setup we trust:
+safe folder, synced worlds, verified boot, automatic backups — and how to change
+game rules when you feel like it.
 
-| Every hour | Every night 04:30 | Every night 05:30 |
+## Step 7 — Move the worlds to a synced folder (why + how)
+
+Out of the box, worlds are saved inside the project folder (`data/saves`). That works,
+but it has a weakness: if the machine dies, the worlds are only as safe as this disk.
+
+**Recommended:** keep the worlds in a folder your Mac syncs (iCloud, or any backup tool
+you use). The setup wizard does this for you:
+
+```bash
+./run.sh setup
+```
+
+- `[1]` default: `~/Documents/Docker/Dedicated Server/ConanExiles_<SERVERNAME>` —
+  iCloud-synced, which is exactly why "your worlds are safe" holds.
+- `[2]` custom path — if your sync lives somewhere else.
+- `[3]` project-internal — no sync (only if you know you have another backup).
+
+Pick one. The wizard updates `.env` (`SAVES_DIR=…`) and creates the folder. A restart
+(`./run.sh down && ./run.sh up`) moves the running server onto the new location.
+
+> Why `/Users/Shared/Docker` for the project but Documents for the worlds?
+> The project folder should stay OUT of `~/Documents` (macOS protects it — scheduled
+> jobs fail there). World data in Documents is fine and gets the iCloud bonus.
+
+## Step 8 — The settings card, full version
+
+In Part 1 you set two fields. Here is the full recommended card (edit `.env` with
+`nano .env`, save with `Ctrl + O` + Enter, leave with `Ctrl + X`):
+
+| Key | Recommended | In plain words |
 |---|---|---|
-| Checks if Funcom released an update. If yes: updates and restarts. If no: does nothing. | Saves your world, then restarts the server to keep it fresh. | Makes a backup copy of your world. Old backups are cleaned up automatically. |
+| `CONAN_SERVER_NAME` | your realm name | what players see when joining |
+| `CONAN_SERVER_PASSWORD` | a password | keeps strangers off |
+| `CONAN_ADMIN_PASSWORD` | a password | your in-game admin access |
+| `CONAN_MAX_PLAYERS` | e.g. `10` | how many may join at once |
+| `UPDATE_CHECK_HOURS` | `1` | hourly update check; restarts only if Funcom shipped something |
+| `MEMORY_LIMIT=16G` + `MEMORY_RESERVATION=4G` | defaults | both world regions want room |
+| `SAVES_DIR` | filled by the wizard | where the worlds live |
 
-## Everyday commands (cheat sheet)
+## Step 9 — Verify your server, like we do
 
-| You want to… | Type this |
-|---|---|
-| See what the server is doing | `./run.sh logs` |
-| Stop the server | `./run.sh down` |
-| Start it again | `./run.sh up` |
-| List your world backups | `./run.sh backups` |
-| Change game rules (harvest rate, XP, damage…) | see the "Custom game rules" box below |
+Run:
 
-## Custom game rules, in beginners' steps
+```bash
+./run.sh logs
+```
 
-1. Open a Terminal in your server folder (see Step 2 — or use Finder to find the folder
-   `Docker/conan-exiles-docker-mac-public`).
-2. In Step 4's editor style:
+and scroll until you find these four lines (in this order):
+
+```
+DepotDownloader OK (… for depot 443032)
+LogOnline: STEAM: [AppId: 440900] Game Server API initialized 1
+LogNet: Name:GameNetDriver Def:GameNetDriver IpNetDriver … IpNetDriver listening on port 7777
+LogWorld: Bringing World … up for play
+```
+
+All four = download works, Steam connection works, the world is listening, players can
+log in. Then do the **join test** from another device (Step 6) — that's the full circle.
+
+## Step 10 — Custom game rules (harvest, XP, damage…)
+
+1. Copy the example into your own rules file:
 
 ```bash
 cp settings-override.example settings-override.ini
-nano settings-override.ini
 ```
 
-3. Delete the leading `;` on the lines you want and change the number after `=`.
-4. Save (`Ctrl + O`, Enter) and leave (`Ctrl + X`), then restart the server:
+2. Open it: `nano settings-override.ini`. There is a line like:
+
+```
+;   HarvestAmountMultiplier=1.0
+```
+
+Remove the leading `;` and change the number, e.g. `HarvestAmountMultiplier=2.0`.
+(Names for every possible rule: let the server boot once, then open
+`data/server-files/ConanSandbox/Saved/Config/LinuxServer/ServerSettings.ini` —
+it lists all valid keys with their current values. Copy the ones you like.)
+
+3. Save, leave, restart:
 
 ```bash
 ./run.sh restart
 ```
 
-Your rules are now applied automatically on every server start — even if the server
-rewrites its own settings at night.
+Your rules are applied automatically on every start — even after the server rewrites
+its own settings. Check `./run.sh settings` anytime to see your current override.
+
+## What runs automatically now
+
+| Every hour | Every night 04:30 | Every night 05:30 |
+|---|---|---|
+| Checks if Funcom released an update. If yes: updates and restarts. If no: does nothing. | Saves your world, then restarts the server to keep it fresh. | Makes a backup copy of your world. Old backups are cleaned up automatically. |
+
+**Backups live here:** the project folder, subfolder `backups/` — the last
+`BACKUP_KEEP=10` are kept, older ones are pruned automatically.
+
+## Uninstall (clean, if you ever need it)
+
+```bash
+./run.sh uninstall    # removes the automatic jobs, stops the container
+```
+
+The worlds live in `SAVES_DIR` (Step 7) — delete it only if you are truly done.
 
 ## If something goes wrong
 

@@ -34,9 +34,7 @@ Server browser note: after the 10 Dec 2026 FLS backend migration, registration b
 
 ## Quick start
 
-**Beginner walkthrough — every click explained:** **[QUICKSTART.md](QUICKSTART.md)** — from a plain Mac to a running server, no prior knowledge needed.
-
-Full step-by-step installation guide (incl. recommended setup): **[INSTALL.md](INSTALL.md)**.
+**Beginner walkthrough — every click explained**: **[QUICKSTART.md](QUICKSTART.md)** — from a plain Mac to a running server and the full recommended setup, no prior knowledge needed.
 
 ```bash
 cp .env.example .env     # edit: server name, ports, SAVES_DIR, passwords
