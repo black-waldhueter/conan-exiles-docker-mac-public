@@ -91,7 +91,28 @@ Status/logs: `./run.sh schedule-status`, job transcripts in `./logs/`.
 - `${SAVES_DIR}` — world saves location (point it at a synced/backed-up path)
 - `templates/` — INI seeds (used only when the config file is missing; every start re-applies `.env` overrides)
 
-## Docker Hub
+## Game settings (ServerSettings.ini)
+
+Three ways to set your preferred values:
+
+1. **User override (recommended):** copy `settings-override.example` to
+   `settings-override.ini` in the project folder. Format: plain ini sections
+   (`[ServerSettings]` + `key=value`). Applied automatically on **every start** —
+   even after the server writes its own changes back on shutdown.
+   `./run.sh settings` shows the path and current content; the runtime log
+   confirms application (`Settings-Override angewendet: N Eintraege`).
+2. **Direct edit** of `data/server-files/ConanSandbox/Saved/Config/LinuxServer/ServerSettings.ini`.
+   Note: the server rewrites this file on shutdown — an override (option 1) wins
+   again on the next start.
+3. **In-game admin panel:** with `CONAN_ADMIN_PASSWORD` set in `.env`, rule the
+   server from inside the game (the panel persists into the same ServerSettings.ini).
+
+The safest way to get the exact keys: let the server start once and open the
+generated `ServerSettings.ini` — it contains every valid key with its current
+value. Copy the lines you want into the override. Frequently used keys ship
+pre-commented in `settings-override.example`.
+
+## Docker Hub## Docker Hub
 
 `.github/workflows/dockerhub.yml` builds and pushes the runtime image on `v*` tags or manual dispatch:
 
