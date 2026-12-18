@@ -1,0 +1,13 @@
+data/
+saves/
+logs/
+backups/
+.env
+.env.*
+!.env.example
+.last-known-manifest
+.DS_Store
+*.tar.gz
+*.tgz
+.state/
+checkpoints/

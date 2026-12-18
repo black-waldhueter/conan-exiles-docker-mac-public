@@ -1,0 +1,54 @@
+# Conan Exiles Dedicated Server — nativer Linux-Server (Enhanced/UE5) auf Apple Silicon
+# Framework-Projekt: Steuerung läuft über ./run.sh in diesem Ordner.
+services:
+  gameserver:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${IMAGE_NAME:-conanexiles-server:latest}
+    container_name: ${CONTAINER_NAME:-conanexiles-server}
+    platform: linux/amd64
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      # Kein Wine — der Enhanced-Server ist nativ x86_64-Linux (Rosetta-Emu)
+    volumes:
+      # Spiel-Installation + Saved/Config + Saves (DepotDownloader schreibt beim Start)
+      - ./data/server-files:/mnt/conan/server
+      # start.sh direkt mounten: Fixes greifen nach 'up' OHNE Rebuild
+      # Spieldaten (Saved) im Dedicated-Server-Ordner (Konvention: Spielname_Servername)
+      # create_host_path: false = FEHLENDEN Ordner NICHT still anlegen (Lehre 23.11:
+      # sonst leere Welt unter falschem Pfad = scheinbarer Spielstand-Verlust)
+      - type: bind
+        source: ${SAVES_DIR}
+        target: /mnt/conan/server/ConanSandbox/Saved
+        bind:
+          create_host_path: false
+      - ./scripts/start.sh:/opt/bin/start.sh:ro
+    ports:
+      # Game-Port UDP (7777) + fester Pinger-Port 7778 = Gameport+1 (nicht konfigurierbar,
+      # Host-Seite daher fix — bei geändertem GAME_PORT beide Zeilen angleichen)
+      - "${GAME_PORT:-7777}:${GAME_PORT:-7777}/udp"
+      - "7778:7778/udp"
+      # Steam-Query/Serverliste UDP
+      - "${QUERY_PORT:-27015}:27015/udp"
+      # RCON TCP (nur offen, wenn Game.ini [RconPlugin] RconEnabled=1)
+      - "${RCON_PORT:-25575}:25575/tcp"
+      # Hinweis: TCP-7777 (Mod-Download nur für EGS-Clients) ist bewusst NICHT gemappt
+      # (Steam-Clients; EGS-Clients könnten TCP 7777 zusätzlich brauchen).
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY_LIMIT:-16G}
+        reservations:
+          memory: ${MEMORY_RESERVATION:-8G}
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # game_0.db (SQLite) braucht einen sauberen Shutdown — start.sh leitet SIGINT weiter;
+    # 180s (Quälgeist: SIGKILL nicht exakt auf der 120s-Grenze eines sauberen Shutdowns)
+    stop_grace_period: 180s

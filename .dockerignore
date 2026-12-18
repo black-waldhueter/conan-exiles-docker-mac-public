@@ -1,0 +1,10 @@
+.git
+.github
+data
+saves
+logs
+backups
+.env
+*.tar.gz
+*.tgz
+.DS_Store

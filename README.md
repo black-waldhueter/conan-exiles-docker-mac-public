@@ -1,0 +1,136 @@
+# Conan Exiles Enhanced Dedicated Server (native Linux, Apple Silicon)
+
+A community Docker setup to run the **native Linux Conan Exiles Enhanced Dedicated Server** on Apple Silicon (M1–M4) via `linux/amd64` emulation — one container, framework-driven, no Wine.
+
+Built and validated on the same stack that hosts our live server.
+
+---
+
+## Important Disclaimer
+
+- This project does **not** include or redistribute proprietary game binaries.
+- You must own the relevant Steam content and comply with Valve/Funcom terms.
+- This is a community setup and comes **without warranty**.
+
+---
+
+## Why this project exists
+
+Since **Conan Exiles Enhanced** (May 2026, UE5) Funcom ships a **native x86_64 Linux dedicated server** (Steam AppID **443030**, Linux depot **443032**) — no Wine needed. This repo wraps it for Docker Desktop on macOS:
+
+- `linux/amd64` runtime container (Debian + .NET 8 + DepotDownloader + config bootstrap)
+- DepotDownloader pull of the Linux dedicated depot with `-validate` (all Linux depots)
+- Framework-driven operation: `run.sh` + `game.conf` profile + hourly **check-first update checks** (restart only when the Steam manifest changed), daily 04:30 restart, daily 05:30 backups with retention cleanup
+- **Steamworks SDK handling built in**: `steamclient.so` from the depot → `~/.steam/sdk64`, `steam_appid.txt` = 440900 (client app), `SteamAppId`/`SteamGameId` exported — this is what the FLS server-browser registration path requires
+- Classic `IpNetDriver` forced via Engine.ini (`bUseSteamNetworking=false` + `NetDriverDefinitions`) — the SteamSockets socket subsystem breaks UDP binding in containers (`InitBindSockets` → `Failed to listen`)
+
+Known upstream issue: after the 10 Dec 2026 FLS backend migration, **native Linux dedicated servers are not listed in the in-game server browser** (registration fails on Funcom's side). Direct connect works; see Troubleshooting.
+
+## Requirements
+
+- macOS on Apple Silicon (Mac mini / MacBook / Mac Studio)
+- Docker Desktop with **Rosetta for x86/amd64 emulation** enabled
+- Project folder outside `~/Documents` (TCC-protected) — e.g. `/Users/Shared/Docker/…`
+
+## Quick start
+
+```bash
+cp .env.example .env     # edit: server name, ports, SAVES_DIR, passwords
+./run.sh schedule        # install launchd agents (backup / restart / hourly update check)
+./run.sh build
+./run.sh up
+./run.sh logs
+```
+
+First start downloads the server payload (~2 GB) into `./data/server-files`.
+
+## Ports
+
+| Port | Purpose | Config |
+|---|---|---|
+| 7777/udp | Game | `GAME_PORT` |
+| 7778/udp | Pinger (game port + 1, host mapping fixed) | — |
+| 27015/udp | Steam query / legacy server list | `QUERY_PORT` |
+| 25575/tcp | RCON (off by default, `CONAN_RCON_ENABLED=true`) | `RCON_PORT` |
+
+TCP 7777 (EGS-client mod download) is intentionally not mapped.
+
+## Maps (Enhanced "merged worlds")
+
+Exiled Lands and Isle of Siptah are **regions of one shared world** — both load in the standard save, same characters, in-game travel via the NPC "Adherents of the Outer Dark" (official Funcom FAQ; players teleporting between lands without restart). Isle of Siptah access requires the DLC per player.
+
+- A Siptah-only server is officially not possible.
+- To save RAM you can unload Siptah via Engine.ini `[Regions] ExcludedRegions=IsleOfSiptah` (official server docs). Default: both regions active.
+
+## Automation (macOS LaunchAgents, gui domain)
+
+Installed by `./run.sh schedule`:
+
+| Job | Label | Schedule |
+|---|---|---|
+| Backup | `com.waldhueter.conanexiles.backup` | daily 05:30 (`BACKUP_HOUR/MINUTE` in `game.conf`), retention cleanup (`BACKUP_KEEP`) |
+| Restart | `com.waldhueter.conanexiles.restart` | daily 04:30 (snapshot → stop → start) |
+| Update check | `com.waldhueter.conanexiles.update` | hourly (`UPDATE_CHECK_HOURS=1`), check-first — restart only on manifest change |
+
+Status/logs: `./run.sh schedule-status`, job transcripts in `./logs/`.
+
+## Commands (`run.sh`)
+
+```bash
+./run.sh setup|build|up|down|logs|status
+./run.sh update            # check + apply update (restart only if changed)
+./run.sh check-update      # manifest probe only
+./run.sh checkpoint|backups|restore
+./run.sh schedule|unschedule|schedule-status|schedule-run
+./run.sh uninstall|purge-saves|test
+```
+
+## Data and persistence
+
+- `./data/server-files/` — game install + `ConanSandbox/Saved` (save DB `game_0.db`, server INIs under `Saved/Config/LinuxServer`)
+- `${SAVES_DIR}` — world saves location (point it at a synced/backed-up path)
+- `templates/` — INI seeds (used only when the config file is missing; every start re-applies `.env` overrides)
+
+## Docker Hub
+
+`.github/workflows/dockerhub.yml` builds and pushes the runtime image on `v*` tags or manual dispatch:
+
+- `black-waldhueter/conan-exiles-dedicated-mac-server:<tag>` / `:latest`
+
+Requires repo secrets `DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN`.
+
+## Troubleshooting
+
+### Server not listed in the server browser (Enhanced, since 10 Dec 2026)
+Upstream regression of Funcom's FLS backend migration: native Linux dedicated servers fail registration (`LogGameSession: Warning: Autologin attempt failed, unable to register server!`). Players can still **direct connect (IP:7777)**. This repo ships the working Steamworks-SDK bootstrap (see above); if registration still fails on a current build, it is platform-side — report to Funcom support.
+
+### Steamworks SDK not loading
+The container needs `steamclient.so` under `~/.steam/sdk64` and an app id initialization. This is automated in `scripts/start.sh` (depot payload → symlink; fallback: Steamworks SDK redistributable, App 1007). Check the runtime log for `STEAM: [AppId: 440900] Game Server API initialized`.
+
+### SteamSockets bind failures (`InitBindSockets` / `Failed to listen`)
+Keep `bUseSteamNetworking=false` and the `NetDriverDefinitions` override in the generated Engine.ini — the shipped `start.sh` manages both.
+
+### Wine prefix / wineserver errors
+Native Linux server — those errors indicate a wrong binary (legacy Wine stack). Ensure the deployment pulls with `-os linux`.
+
+---
+
+## Acknowledgements
+
+This project does not invent its building blocks:
+
+| Component | Role | Link |
+|---|---|---|
+| **Conan Exiles Enhanced** | game & server payload (native Linux dedicated server) | https://conanexiles.com · [Funcom](https://www.funcom.com/) |
+| **Steam / Steamworks** | Steam SDK runtime required by the server (`steamclient.so`) | https://store.steampowered.com · Steamworks SDK Redistributable (App 1007) |
+| **DepotDownloader (SteamRE)** | payload download/update without a full Steam client | https://github.com/SteamRE/DepotDownloader |
+| **Debian** | base image (`bookworm-slim`) | https://www.debian.org |
+| **Docker Desktop + Rosetta** | x86/amd64 emulation on Apple Silicon | https://docs.docker.com/desktop/apple-silicon/ |
+
+No proprietary game binaries are distributed in this repository — the payload is fetched via DepotDownloader with your own Steam entitlements.
+
+### Development notes
+
+This project was developed with a mix of manual engineering and **AI-assisted implementation/debugging**.
+
+If you fork it, please keep this note (or an equivalent attribution) so users understand the development process and validation context.
