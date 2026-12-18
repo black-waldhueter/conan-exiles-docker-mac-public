@@ -106,47 +106,6 @@ if [ "${UPDATE_ON_START:-true}" = "true" ]; then
 else
     rt_log "UPDATE_ON_START=false - Depot-Check übersprungen."
 fi
-# --- Mods (CONAN_MODS = kommagetrennte Workshop-IDs der Client-App 440900) ---
-# Mechanik (belegt: Pterodactyl Yolk/Egg + indifferentbroccoli-Referenz):
-# PAK-Download via DepotDownloader -app 440900 -pubfile <ID> nach
-# ConanSandbox/Mods/<ID>/, Liste in ConanSandbox/Mods/modlist.txt (Zeilen
-# *<relativer Pfad>.pak) — Server lädt automatisch, ohne Extra-Start-Argument.
-# Fail-safe: modlist.txt wird nur ersetzt, wenn ALLE Downloads klappten;
-# ein hängender Download bricht nach 300 s ab.
-if [ -n "${CONAN_MODS:-}" ]; then
-    MODS_DIR="./ConanSandbox/Mods"
-    mkdir -p "${MODS_DIR}"
-    MODLIST_TMP="${MODS_DIR}/modlist.new"
-    : > "${MODLIST_TMP}"
-    MOD_FAIL=0
-    for MOD_ID in ${CONAN_MODS//,/ }; do
-        MOD_ID="${MOD_ID//[[:space:]]/}"
-        case "${MOD_ID}" in ''|*[!0-9]*) rt_log "WARN: ungültige Mod-ID '${MOD_ID}' — übersprungen."; MOD_FAIL=$((MOD_FAIL+1)); continue;; esac
-        rt_log "Mod ${MOD_ID}: Download via DepotDownloader (App 440900, -pubfile)..."
-        if timeout 300 /depotdownloader/DepotDownloader -app 440900 -pubfile "${MOD_ID}" \
-               -dir "${MODS_DIR}/${MOD_ID}" -validate \
-               > "${DD_LOG%.log}-mod-${MOD_ID}.log" 2>&1; then
-            rt_log "Mod ${MOD_ID}: Download OK."
-        else
-            rt_log "WARN: Mod ${MOD_ID} Download fehlgeschlagen/Timeout — Details: ${DD_LOG%.log}-mod-${MOD_ID}.log"
-            MOD_FAIL=$((MOD_FAIL+1))
-        fi
-        find "${MODS_DIR}/${MOD_ID}" -maxdepth 2 -name "*.pak" -type f 2>/dev/null | while IFS= read -r PAK; do
-            echo "*${PAK#"${MODS_DIR}/"}" >> "${MODLIST_TMP}"
-        done
-    done
-    MOD_COUNT=$(grep -c '\*' "${MODLIST_TMP}" 2>/dev/null || true)
-    if [ "${MOD_FAIL}" -eq 0 ]; then
-        mv -f "${MODLIST_TMP}" "${MODS_DIR}/modlist.txt"
-        rt_log "Modlist aktualisiert: ${MOD_COUNT} PAKe → ConanSandbox/Mods/modlist.txt"
-    else
-        rm -f "${MODLIST_TMP}"
-        [ -f "${MODS_DIR}/modlist.txt" ] || : > "${MODS_DIR}/modlist.txt"
-        rt_log "WARN: ${MOD_FAIL} Mod-Fehler — modlist.txt NICHT ersetzt (alter Stand: $(grep -c '\*' "${MODS_DIR}/modlist.txt" 2>/dev/null || echo 0) PAKe)."
-    fi
-else
-    rt_log "CONAN_MODS leer — keine Mods geladen."
-fi
 
 
 # --- Binary-Beweis vor Start (Lehre: kein stiller Loop) ---
