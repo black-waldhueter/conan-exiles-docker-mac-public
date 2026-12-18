@@ -1,0 +1,28 @@
+; =============================================================================
+; User-Game-Settings Override — Conan Exiles Enhanced
+; =============================================================================
+; Kopiere diese Datei als  settings-override.ini  in den Projektordner und
+; trage deine Werte ein. Anwendung: je Server-Start automatisch in
+; data/server-files/ConanSandbox/Saved/Config/LinuxServer/ServerSettings.ini
+; (überschreibt den Rückshreib-Wert des Servers bei jedem Start).
+;
+; Der sicherste Weg an die exakten Schlüsselnamen:
+; 1) Server einmal starten lassen, dann die ERZEUGTE
+;    ServerSettings.ini (in data/server-files/.../LinuxServer/) öffnen —
+;    darin stehen ALLE gültigen Schlüssel mit den aktuellen Werten.
+; 2) Die gewünschten Zeilen hier kopieren und anpassen.
+;
+; Häufig genutzte Schlüssel (Namen exakt wie in der erzeugten INI prüfen):
+;   [ServerSettings]
+;   HarvestAmountMultiplier=1.0
+;   HarvestTimeMultiplier=1.0
+;   XPMultiplier=1.0
+;   PlayerDamageMultiplier=1.0
+;   PlayerDamageTakenMultiplier=1.0
+;   NPCDamageMultiplier=1.0
+;   NPCHealthMultiplier=1.0
+;   NPCRespawnMultiplier=1.0
+;   CorpseCleanupTimePeriod=1800
+;   DropLootOnDeath=True
+;   PurgeLevel=6
+;   MaxBuildingPieces=100000

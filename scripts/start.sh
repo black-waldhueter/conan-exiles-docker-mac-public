@@ -207,6 +207,55 @@ PYX
 [ -n "${CONAN_ADMIN_PASSWORD:-}" ]  && ini_upsert "${CFG}/ServerSettings.ini" ServerSettings AdminPassword "${CONAN_ADMIN_PASSWORD}"
 [ -n "${CONAN_MAX_PLAYERS:-}" ]     && ini_upsert "${CFG}/ServerSettings.ini" ServerSettings MaxPlayers "${CONAN_MAX_PLAYERS}"
 
+# --- User-Game-Settings-Override (18.12.) ---
+# settings-override.ini im Projektordner: [Section] + key=value-Zeilen
+# (ServerSettings-Format). Wird NACH den .env-Overrides angewendet, je Start
+# idempotent; der Server schreibt bei Shutdown eigene Änderungen zurück,
+# was das Override bewusst überschreibt.
+SETTINGS_OVERRIDE="${SCRIPT_DIR}/settings-override.ini"
+if [ -f "${SETTINGS_OVERRIDE}" ]; then
+    APPLIED=$(python3 - "${SETTINGS_OVERRIDE}" "${CFG}/ServerSettings.ini" <<'PY'
+import sys, re, pathlib
+src = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+dst = pathlib.Path(sys.argv[2])
+lines = dst.read_text(errors="replace").splitlines() if dst.exists() else []
+section = None; pairs = []
+for ln in src:
+    m = re.match(r"^\\[(.+)\\]", ln)
+    if m:
+        section = m.group(1); continue
+    m = re.match(r"^\\s*([^;#\\[\\]][^=]*)\\s*=\\s*(.*)$", ln)
+    if m and section:
+        pairs.append((section, m.group(1).strip(), m.group(2).strip()))
+for sec, key, val in pairs:
+    if not lines:
+        lines = [f"[{sec}]"]; continue
+    sec_found = any(l.strip() == f"[{sec}]" for l in lines)
+    if not sec_found:
+        lines += ["", f"[{sec}]"]
+    in_sec, done = False, False
+    out = []
+    for l in lines:
+        m = re.match(r"^\\[(.+)\\]$", l.strip())
+        if m:
+            if in_sec and not done:
+                out.append(f"{key}={val}"); done = True
+            in_sec = (m.group(1) == sec); out.append(l); continue
+        if in_sec and l.strip().startswith(key + "="):
+            out.append(f"{key}={val}"); done = True; continue
+        out.append(l)
+    if not done:
+        if in_sec: out.append(f"{key}={val}")
+        else: out += [f"[{sec}]", f"{key}={val}"]
+    lines = out
+applied = len(pairs)
+dst.write_text("\n".join(lines) + "\n")
+print(applied)
+PY
+)
+    rt_log "Settings-Override angewendet: ${APPLIED} Einträge aus $(basename "${SETTINGS_OVERRIDE}")"
+fi
+
 if [ "${CONAN_RCON_ENABLED:-false}" = "true" ]; then
     ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 1
     [ -n "${CONAN_RCON_PASSWORD:-}" ] && ini_upsert "${CFG}/Game.ini" RconPlugin RconPassword "${CONAN_RCON_PASSWORD}"

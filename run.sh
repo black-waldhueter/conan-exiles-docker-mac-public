@@ -1327,6 +1327,12 @@ case "${1:-help}" in
     status)
         cmd_status
         ;;
+    settings)
+        OVP="${SCRIPT_DIR}/settings-override.ini"
+        log "User-Game-Settings: ${OVP}"
+        log "Format: [ServerSettings]-Sektion + key=value; Anwendung je Start; Vorlage: settings-override.example"
+        if [ -f "${OVP}" ]; then cat "${OVP}"; else log "(Datei existiert nicht - lege sie an, um Overrides zu setzen)"; fi
+        ;;
     checkpoint|backup)
         acquire_lock
         cmd_checkpoint
