@@ -1,23 +1,79 @@
-# Quickstart: from zero to a running server in ~10 minutes
+# Getting started — your own Conan Exiles server, step by step for beginners
 
-Copy-paste only. No decisions, no questions — every command works as-is on a Mac with Apple Silicon.
+This guide takes you from "I have nothing installed" to "I am playing on my own server" —
+even if you have never used the Terminal before. Just follow the steps top to bottom.
+Everything you type can be copied and pasted.
 
-**You need:** a Mac (M1/M2/M3/M4) with **Docker Desktop** installed. That's it.
+**You will need:** a Mac with an M1/M2/M3/M4 chip, an internet connection, and about
+15 minutes. And the game **Conan Exiles Enhanced** — on the Mac that plays, not on the server.
+
+**What you are building, in plain words:** a small program on this Mac (Docker) will run
+the official Conan server inside a sealed container. Once started, it keeps running, updates
+itself, and saves your progress automatically.
 
 ---
 
-## Step 1 — Install Docker Desktop (skip if already installed)
+## Before you start — 3 things to check
 
-1. Download: https://www.docker.com/products/docker-desktop/ (choose "Mac with Apple chip")
-2. Open it once (drag to Applications, start it, accept the default dialogs).
-3. In Docker Desktop: **⚙ Settings → General → enable "Use Rosetta for x86/amd64 emulation on Apple Silicon" → Apply & restart**.
-4. Keep Docker Desktop running (a whale icon in the menu bar).
+**1. Do you have Docker Desktop?**
+Look at the top-right corner of your screen (menu bar): if you see a blue **whale icon**,
+Docker is running — skip to *Step 3*.
+
+**2. Are you on an Apple Silicon Mac?**
+Click the  logo → "About This Mac" → "Chip" should say **Apple M1/M2/M3/M4**.
+
+**3. Which "port" is what?**
+Your server talks on port numbers (like apartment doors). You don't need to change any
+of them — this guide sets everything up with the defaults (7777, 7778, 27015). Just know
+these numbers for later, when friends want to connect.
+
+---
+
+## Step 1 — Install Docker Desktop (5 minutes)
+
+**Only do this if you have no whale icon in the menu bar yet.**
+
+1. Open your web browser and go to: **https://www.docker.com/products/docker-desktop/**
+2. Click **"Download for Mac — Apple Silicon"** (a `.dmg` file downloads to your Downloads folder).
+3. Open the downloaded `Docker.dmg` from the Downloads folder.
+4. In the window that appears, **drag the whale icon onto the Applications folder** (arrow points at it).
+5. Open **Applications** (Finder → left sidebar), double-click **Docker**. A window asks for
+   permissions — click **Accept / Open** and type your Mac password if prompted (your typing is invisible — that's normal on a Mac).
+6. When the whale icon appears in the menu bar, Docker is ready.
+
+**Now the important setting — don't skip this:**
+7. Right-click the whale icon → **Settings** (gear).
+8. Go to **General** → scroll down → tick **"Use Rosetta for x86/amd64 emulation on Apple Silicon"**.
+9. Click **"Apply & restart"** and wait until the whale returns.
+
+> Why: our server program is written for a different processor type. Rosetta is the
+> built-in translation tool that lets your Mac run it anyway. Without this switch, the
+> server cannot start.
+
+---
 
 ## Step 2 — Open the Terminal
 
-Spotlight (`⌘ + Space`), type `Terminal`, press Enter.
+**What is the Terminal?** A window where you give the Mac direct text commands. You will
+not type much yourself — you'll copy & paste.
 
-## Step 3 — Get the project (copy & paste, then Enter)
+1. Press **⌘ + Space** (opens Spotlight — a search bar in the middle of the screen).
+2. Type `Terminal` and press **Enter**.
+3. A window opens with a mostly empty screen and a line ending in `$` or `%`.
+
+**How to use it:** whatever looks like a grey/dark code block in this guide is a
+**command box**: copy the whole box, click into the Terminal, paste with **⌘ + V**,
+press **Enter**. Sometimes you paste several lines at once — the Terminal will run
+them one after another.
+
+> Tip: if a command runs and nothing seems to happen for a minute — that's normal.
+> Waiting is part of computing. The next step tells you what to expect.
+
+---
+
+## Step 3 — Download the server project (1 minute)
+
+Copy this whole box, paste it into the Terminal, press **Enter**:
 
 ```bash
 sudo mkdir -p /Users/Shared/Docker && sudo chown $(whoami) /Users/Shared/Docker
@@ -27,77 +83,173 @@ cd conan-exiles-docker-mac-public
 cp .env.example .env
 ```
 
-(Paste the whole block at once; `sudo` asks for your Mac password — typing appears invisible, that's normal.)
+**What you will see:**
+- After the first line: `Password:` — type your **Mac password** (invisible typing, then Enter).
+- Then some "clone" output scrolling by, ending with something like `Receiving objects: 100%`.
 
-## Step 4 — Set your server name + password
+**In plain words:** this creates a folder `/Users/Shared/Docker`, downloads our entire
+server project into it, opens that folder, and prepares a configuration file called
+`.env` for you.
+
+**Check it worked:** run
+
+```bash
+ls
+```
+
+You should see names like `run.sh`, `README.md`, `.env`. If yes — perfect, continue.
+
+**If you see an error instead:** most likely one of these —
+- `git: command not found` → a popup offered to install developer tools; accept, wait, then paste the block again.
+- `Password is incorrect` → try once more; Mac passwords are case-sensitive.
+
+---
+
+## Step 4 — Give your server a name and a password (2 minutes)
+
+1. Copy this, paste it, press **Enter**:
 
 ```bash
 nano .env
 ```
 
-Find/edit these two lines (navigate with arrow keys):
+The screen changes into a simple text editor (a blue bar on the bottom).
+
+- **Move** with the arrow keys (the mouse doesn't work here).
+- Find the two lines near the top that say:
 
 ```
-CONAN_SERVER_NAME=My Conan Server
-CONAN_SERVER_PASSWORD=choose-a-password
+CONAN_SERVER_NAME=
+CONAN_SERVER_PASSWORD=
 ```
 
-Save and exit: `Ctrl+O`, `Enter`, `Ctrl+X`.
+- Type your server name after `CONAN_SERVER_NAME=` — e.g. `CONAN_SERVER_NAME=Peters Fun Server`.
+- Type a password after `CONAN_SERVER_PASSWORD=` — make it something you'll remember,
+  players must enter it to join.
+- Ignore everything else in the file for now.
 
-> These are the two fields that matter — everything else out of the box.
+**Save:** press **Ctrl + O**, then **Enter**. **Leave the editor:** press **Ctrl + X**.
 
-## Step 5 — Start everything
+(German keyboard: `o` is O, `x` is X — the Ctrl key, not ⌘.)
+
+> In plain words: this file is your server's "settings card": name, password, how many
+> players may join, how fast the world plays. Every empty = sensible default.
+
+---
+
+## Step 5 — Start your server (5–10 minutes)
+
+Copy this box, paste, **Enter**:
 
 ```bash
-./run.sh schedule   # installs the automatic jobs (updates, backups, restarts)
-./run.sh build      # builds the container image (2–5 min)
-./run.sh up         # downloads the server payload (~2 GB) and boots it
+./run.sh schedule
+./run.sh build
 ```
 
-First boot downloads ~2 GB — grab a coffee. Then:
+**What you will see:** a flood of technical text scrolling by (blue, green, white lines).
+Do not read it — this is the server being built from parts. It takes **2–5 minutes**.
+The last line should end with something green/white and no red `ERROR`.
+
+Copy the next box, paste, **Enter**:
+
+```bash
+./run.sh up
+```
+
+**What you will see:** a **download progress bar** — the game server itself (~2 GB) is
+being downloaded. This takes as long as your internet: **3–10 minutes**.
+
+Then copy this, paste, **Enter**:
 
 ```bash
 ./run.sh logs
 ```
 
-You're done when you see this line (Ctrl+C leaves the server running):
+**How you know it worked:** scroll to the bottom. Look for a line like:
 
 ```
-LogNet: Name:GameNetDriver Def:GameNetDriver IpNetDriver ... listening on port 7777
+LogNet: Name:GameNetDriver Def:GameNetDriver IpNetDriver ... IpNetDriver listening on port 7777
 ```
+
+There it is — your server is listening and waiting for players. 🎉
+
+Leave the log view with **Ctrl + C** (that only detaches the viewer — the server keeps running).
+
+---
 
 ## Step 6 — Play
 
-**On the same Mac:** start the game (Conan Exiles Enhanced) → Server Browser → **Direct Connect** → `localhost:7777` → enter your password.
+**On this same Mac:**
+Start the game **Conan Exiles Enhanced** → in the main menu open the
+**server browser → Direct Connect** → type `localhost:7777` → enter your Step-4 password → join.
 
-**With friends:** they run Direct Connect with **your Mac's IP** + `:7777`. Find it on the host Mac:
+**With friends (same WLAN/home network):**
+1. They need the game + your password.
+2. You need **your Mac's network address**: open a second Terminal window (`⌘ + Space` → `Terminal`),
+   paste:
 
 ```bash
 ipconfig getifaddr en0
 ```
 
-Friends outside your WLAN need your **public IP** (ask an IP-checker website on the Mac) — and both ports `7777/udp` and `7778/udp` forwarded to this Mac in your router. Your Steam query/listing runs on `27015/udp`.
+A short address appears, e.g. `192.168.178.20`. Friends type **that address + `:7777`**
+in the Direct Connect window (e.g. `192.168.178.20:7777`).
+
+**With friends (outside your network):**
+This needs your **public internet address** and two small settings in your router
+("port forwarding" for the numbers 7777 and 7778, type UDP). Every router does this a
+little differently — search for "Portfreigabe" + your router's brand name. In the game,
+friends type your public address + `:7777`.
 
 ---
 
-## What runs automatically now
+## What your server does by itself from now on
 
-| Job | When |
+You don't need to do anything. These helper jobs installed themselves:
+
+| Every hour | Every night 04:30 | Every night 05:30 |
+|---|---|---|
+| Checks if Funcom released an update. If yes: updates and restarts. If no: does nothing. | Saves your world, then restarts the server to keep it fresh. | Makes a backup copy of your world. Old backups are cleaned up automatically. |
+
+## Everyday commands (cheat sheet)
+
+| You want to… | Type this |
 |---|---|
-| Update check | hourly — applies Funcom updates, restarts only if a new build exists |
-| World backup | daily 05:30, kept in the project folder (`backups/`) |
-| Server restart | daily 04:30 |
+| See what the server is doing | `./run.sh logs` |
+| Stop the server | `./run.sh down` |
+| Start it again | `./run.sh up` |
+| List your world backups | `./run.sh backups` |
+| Change game rules (harvest rate, XP, damage…) | see the "Custom game rules" box below |
 
-## Everyday commands
+## Custom game rules, in beginners' steps
+
+1. Open a Terminal in your server folder (see Step 2 — or use Finder to find the folder
+   `Docker/conan-exiles-docker-mac-public`).
+2. In Step 4's editor style:
 
 ```bash
-./run.sh logs          # watch the server console
-./run.sh down          # stop the server
-./run.sh up            # start it again
-./run.sh backups       # list your world backups
-./run.sh settings      # show/prepare custom game settings (harvest rates etc.)
+cp settings-override.example settings-override.ini
+nano settings-override.ini
 ```
 
-Want your worlds to live in an iCloud-synced folder (free off-site backup)? Run `./run.sh setup` afterwards — it asks where to store them and keeps the running server as-is. Details in **[INSTALL.md](INSTALL.md)**.
+3. Delete the leading `;` on the lines you want and change the number after `=`.
+4. Save (`Ctrl + O`, Enter) and leave (`Ctrl + X`), then restart the server:
 
-Troubleshooting (server not listed, Steam errors, TCC warnings): **[README → Troubleshooting](https://github.com/black-waldhueter/conan-exiles-docker-mac-public#troubleshooting)**.
+```bash
+./run.sh restart
+```
+
+Your rules are now applied automatically on every server start — even if the server
+rewrites its own settings at night.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `docker: command not found` | Docker Desktop is not running — click the whale icon first. |
+| `port is already allocated` | The server is probably already on — try Direct Connect first. |
+| Nothing happens for 5+ minutes during download | Your internet is slow — wait; it's a ~2 GB payload. |
+| Friends can connect but you can't reach the server from outside | Router port forwarding (7777/78 UDP) — see Step 6. |
+| Any red `ERROR` you don't understand | Copy the last 10 lines of `./run.sh logs` and open a ticket on the project's GitHub page. |
+
+Have fun in the Exiled Lands. 🏜️
