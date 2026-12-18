@@ -93,7 +93,9 @@ if [ "${UPDATE_ON_START:-true}" = "true" ]; then
     rt_log "DepotDownloader: App ${APPID} (alle Linux-Depots, -validate${DEPOT_MANIFEST_PIN:+, PINNED Manifest ${DEPOT_MANIFEST_PIN}})..."
     DD_EXIT=0
     MANIFEST_ARGS=""
-    [ -n "${DEPOT_MANIFEST_PIN:-}" ] && MANIFEST_ARGS="-manifest ${DEPOT_MANIFEST_PIN}"
+    if [ -n "${DEPOT_MANIFEST_PIN:-}" ]; then
+        MANIFEST_ARGS="-depot ${DEPOT_ID} -manifest ${DEPOT_MANIFEST_PIN}"
+    fi
     timeout 600 /depotdownloader/DepotDownloader \
         -app "${APPID}" \
         -os linux \
