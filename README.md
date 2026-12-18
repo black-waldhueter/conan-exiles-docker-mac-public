@@ -24,7 +24,7 @@ Since **Conan Exiles Enhanced** (May 2026, UE5) Funcom ships a **native x86_64 L
 - **Steamworks SDK handling built in**: `steamclient.so` from the depot → `~/.steam/sdk64`, `steam_appid.txt` = 440900 (client app), `SteamAppId`/`SteamGameId` exported — this is what the FLS server-browser registration path requires
 - Classic `IpNetDriver` forced via Engine.ini (`bUseSteamNetworking=false` + `NetDriverDefinitions`) — the SteamSockets socket subsystem breaks UDP binding in containers (`InitBindSockets` → `Failed to listen`)
 
-Known upstream issue: after the 10 Dec 2026 FLS backend migration, **native Linux dedicated servers are not listed in the in-game server browser** (registration fails on Funcom's side). Direct connect works; see Troubleshooting.
+Server browser note: after the 10 Dec 2026 FLS backend migration, registration briefly failed for native Linux dedicated servers (see Troubleshooting). This setup carries the required Steamworks bootstrap and a **verified working internet listing** (public server reachable and listed again, Dec 2026).
 
 ## Requirements
 
@@ -122,8 +122,15 @@ Requires repo secrets `DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN`.
 
 ## Troubleshooting
 
-### Server not listed in the server browser (Enhanced, since 10 Dec 2026)
-Upstream regression of Funcom's FLS backend migration: native Linux dedicated servers fail registration (`LogGameSession: Warning: Autologin attempt failed, unable to register server!`). Players can still **direct connect (IP:7777)**. This repo ships the working Steamworks-SDK bootstrap (see above); if registration still fails on a current build, it is platform-side — report to Funcom support.
+### Server not listed in the server browser
+The FLS registration needs this repo's Steamworks bootstrap (`steamclient.so` under `~/.steam/sdk64`, app id files for the 440900 client app, `bUseSteamNetworking=false` + IpNetDriver override) — all automated in `scripts/start.sh`. Success is visible in the runtime log:
+
+```
+LogOnline: STEAM: [AppId: 440900] Game Server API initialized 1
+LogNet: Name:GameNetDriver Def:GameNetDriver IpNetDriver ... listening on port 7777
+```
+
+An `LogGameSession: Warning: Autologin attempt failed` after that point is a Funcom-side (FLS backend) problem — direct connect (IP:7777) keeps the server playable while it lasts.
 
 ### Steamworks SDK not loading
 The container needs `steamclient.so` under `~/.steam/sdk64` and an app id initialization. This is automated in `scripts/start.sh` (depot payload → symlink; fallback: Steamworks SDK redistributable, App 1007). Check the runtime log for `STEAM: [AppId: 440900] Game Server API initialized`.
