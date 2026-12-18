@@ -12,7 +12,7 @@ set -euo pipefail
 
 SERVER_DIR="/mnt/conan/server"
 APPID="${STEAM_APPID:-443030}"
-DEPOT_MANIFEST_PIN="${CONAN_MANIFEST_PIN:-}"
+DEPOT_ID="${CONAN_DEPOT:-443032}"
 DD_DIR="${SERVER_DIR}/.DepotDownloader"
 DD_LOG="${DD_DIR}/last-run.log"
 
@@ -23,8 +23,7 @@ cd "${SERVER_DIR}"
 # vom Mac aus ohne docker logs — bewährtes Muster) ---
 RUNTIME_LOG="${SERVER_DIR}/conan_container_runtime.log"
 rt_log() { echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] $1" | tee -a "${RUNTIME_LOG}"; }
-# DEBUG-Trap (14.12.-Kandidat): ungeschützte Fehlexits sichtbar in den Runtime-Log schreiben
-trap 'rt_log "FATAL: start.sh-Fehler — Befehl: ${BASH_COMMAND} | Zeile ~${LINENO}"' ERR
+
 
 if [ -f "${RUNTIME_LOG}" ] && [ "$(stat -c%s "${RUNTIME_LOG}" 2>/dev/null || echo 0)" -gt 52428800 ]; then
     mv -f "${RUNTIME_LOG}" "${RUNTIME_LOG}.old" 2>/dev/null || true
@@ -90,12 +89,8 @@ rt_log "Mount-Guard OK: SAVED ist Mountpoint -> ${SAVED_MOUNT}"
 
 # --- Spiel-Update beim Start (UPDATE_ON_START — bewährter Flow) ---
 if [ "${UPDATE_ON_START:-true}" = "true" ]; then
-    rt_log "DepotDownloader: App ${APPID} (alle Linux-Depots, -validate${DEPOT_MANIFEST_PIN:+, PINNED Manifest ${DEPOT_MANIFEST_PIN}})..."
+    rt_log "DepotDownloader: App ${APPID} (alle Linux-Depots, -validate)..."
     DD_EXIT=0
-    MANIFEST_ARGS=""
-    if [ -n "${DEPOT_MANIFEST_PIN:-}" ]; then
-        MANIFEST_ARGS="-depot ${DEPOT_ID} -manifest ${DEPOT_MANIFEST_PIN}"
-    fi
     timeout 600 /depotdownloader/DepotDownloader \
         -app "${APPID}" \
         -os linux \
