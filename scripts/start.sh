@@ -106,6 +106,37 @@ if [ "${UPDATE_ON_START:-true}" = "true" ]; then
 else
     rt_log "UPDATE_ON_START=false - Depot-Check übersprungen."
 fi
+# --- Mods (CONAN_MODS = kommagetrennte Workshop-IDs der Client-App 440900) ---
+# Mechanik (belegt: Pterodactyl-Egg/Yolk + indifferentbroccoli-Bash-Referenz):
+# PAK-Download per DepotDownloader -app 440900 -pubfile <ID> nach
+# ConanSandbox/Mods/<ID>/, Liste in ConanSandbox/Mods/modlist.txt (Zeilen
+# *<ID>/<file>.pak) — der Server lädt automatisch, ohnezusaetzliches Start-Argument.
+# Hinweis: DepotDownloader -validate entfernt Nicht-Manifest-Dateien je Lauf;
+# deshalb werden die Mods hier bei JEDEM Start frisch geladen/geprüft (klein).
+if [ -n "${CONAN_MODS:-}" ]; then
+    MODS_DIR="./ConanSandbox/Mods"
+    mkdir -p "${MODS_DIR}"
+    : > "${MODS_DIR}/modlist.txt"
+    for MOD_ID in ${CONAN_MODS//,/ }; do
+        MOD_ID="${MOD_ID//[[:space:]]/}"
+        [ -n "${MOD_ID}" ] || continue
+        rt_log "Mod ${MOD_ID}: Download via DepotDownloader (App 440900, -pubfile)..."
+        if /depotdownloader/DepotDownloader -app 440900 -pubfile "${MOD_ID}" \
+               -dir "${MODS_DIR}/${MOD_ID}" -validate \
+               > "${DD_LOG%.log}-mod-${MOD_ID}.log" 2>&1; then
+            rt_log "Mod ${MOD_ID}: Download OK."
+        else
+            rt_log "WARN: Mod ${MOD_ID} Download fehlgeschlagen — Details: $(basename "${DD_LOG%.log}")-mod-${MOD_ID}.log"
+        fi
+        find "${MODS_DIR}/${MOD_ID}" -name "*.pak" -type f 2>/dev/null | while IFS= read -r PAK; do
+            echo "*${MOD_ID}/$(basename "${PAK}")" >> "${MODS_DIR}/modlist.txt"
+        done
+    done
+    rt_log "Modlist geschrieben: $(grep -c "\*" "${MODS_DIR}/modlist.txt" 2>/dev/null || echo 0) PAKs → ConanSandbox/Mods/modlist.txt"
+else
+    rt_log "CONAN_MODS leer — keine Mods geladen."
+fi
+
 
 # --- Binary-Beweis vor Start (Lehre: kein stiller Loop) ---
 # V2-Befund (Verifikation 14.11): Shipping-Binary ConanSandboxServer-Linux-Shipping
