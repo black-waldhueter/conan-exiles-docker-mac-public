@@ -125,15 +125,32 @@ Requires repo secrets `DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN`.
 ## Troubleshooting
 
 ### Server not listed in the server browser
-The FLS registration needs this repo's Steamworks bootstrap (`steamclient.so` under `~/.steam/sdk64`, app id files for the 440900 client app, `bUseSteamNetworking=false` + IpNetDriver override) — all automated in `scripts/start.sh`. Success is visible in the runtime log:
+
+**Current status (Dec 2026):** the in-game serverlist registration for native Linux
+dedicated servers is **broken platform-side by Funcom's Dec-10 FLS backend migration** —
+server configurations do not fix it. The symptom matches the community reports in
+“[Linux Dedicated Server | Server not listed since ~Dec 10](https://forums.funcom.com/t/linux-dedicated-server-server-not-listed-since-dec-10/304865)”:
 
 ```
-LogOnline: STEAM: [AppId: 440900] Game Server API initialized 1
-LogNet: Name:GameNetDriver Def:GameNetDriver IpNetDriver ... listening on port 7777
+LogGameSession: Warning: Autologin attempt failed, unable to register server!
 ```
 
-An `LogGameSession: Warning: Autologin attempt failed` after that point is a Funcom-side (FLS backend) problem — direct connect (IP:7777) keeps the server playable while it lasts.
+The FLS backend host (`exiles-fls-live.azurewebsites.net`) is up, but its
+`/api/GetActiveEvents` endpoint answers **HTTP 404** (measured 18 Dec 2026) — the same
+endpoint connection failure reported by other admins on 12 Dec (see
+[forum thread 304767](https://forums.funcom.com/t/dedicated-server-fails-to-connect-to-exiles-fls-live-azurewebsites-net-api-getactiveevents/304767)).
+Even rolling the dedicated server back to the **pre-10 Dec depot manifest** (the build
+Funcom's own official servers were moved to) does not restore the listing — verified.
 
+**What still works:** players join via **Direct Connect (IP:7777)** — the server runs,
+carries mods and accepts players; only the browser listing is affected.
+
+**How to watch for the fix:** the runtime log is the source of truth — once Funcom
+ships the fix, the `Autologin attempt failed` line disappears and the server appears in
+the in-game browser again. Automated parts (update checks, backups) keep running either
+way. Please also
+[report to Funcom support/helpshift](https://funcom.helpshift.com/) — more reports help
+prioritizing the fix.
 ### Steamworks SDK not loading
 The container needs `steamclient.so` under `~/.steam/sdk64` and an app id initialization. This is automated in `scripts/start.sh` (depot payload → symlink; fallback: Steamworks SDK redistributable, App 1007). Check the runtime log for `STEAM: [AppId: 440900] Game Server API initialized`.
 
