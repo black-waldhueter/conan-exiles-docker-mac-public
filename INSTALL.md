@@ -96,7 +96,7 @@ Updates to this repo are a plain `git pull + ./run.sh build` (only when the Dock
 
 ```bash
 ./run.sh uninstall    # removes launchd agents, stops container
-git rm -rf . && rm -rf data logs backups backups  # optional, keeps saves if you chose SAVES_DIR outside
+git rm -rf . && rm -rf data logs backups  # optional, keeps saves if you chose SAVES_DIR outside
 ```
 
 Keep `${SAVES_DIR}` — it contains your worlds.

@@ -34,6 +34,8 @@ Server browser note: after the 10 Dec 2026 FLS backend migration, registration b
 
 ## Quick start
 
+Full step-by-step installation guide (incl. recommended setup): **[INSTALL.md](INSTALL.md)**.
+
 ```bash
 cp .env.example .env     # edit: server name, ports, SAVES_DIR, passwords
 ./run.sh schedule        # install launchd agents (backup / restart / hourly update check)
