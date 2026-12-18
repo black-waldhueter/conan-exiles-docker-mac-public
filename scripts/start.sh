@@ -254,7 +254,7 @@ PYX
 # (ServerSettings-Format). Wird NACH den .env-Overrides angewendet, je Start
 # idempotent; der Server schreibt bei Shutdown eigene Änderungen zurück,
 # was das Override bewusst überschreibt.
-SETTINGS_OVERRIDE="${SCRIPT_DIR}/settings-override.ini"
+SETTINGS_OVERRIDE="${SERVER_DIR}/settings-override.ini"
 if [ -f "${SETTINGS_OVERRIDE}" ]; then
     APPLIED=$(python3 - "${SETTINGS_OVERRIDE}" "${CFG}/ServerSettings.ini" <<'PY'
 import sys, re, pathlib
