@@ -12,7 +12,7 @@ set -euo pipefail
 
 SERVER_DIR="/mnt/conan/server"
 APPID="${STEAM_APPID:-443030}"
-DEPOT_ID="${CONAN_DEPOT:-443032}"
+DEPOT_MANIFEST_PIN="${CONAN_MANIFEST_PIN:-}"
 DD_DIR="${SERVER_DIR}/.DepotDownloader"
 DD_LOG="${DD_DIR}/last-run.log"
 
@@ -23,6 +23,8 @@ cd "${SERVER_DIR}"
 # vom Mac aus ohne docker logs — bewährtes Muster) ---
 RUNTIME_LOG="${SERVER_DIR}/conan_container_runtime.log"
 rt_log() { echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] $1" | tee -a "${RUNTIME_LOG}"; }
+# DEBUG-Trap (14.12.-Kandidat): ungeschützte Fehlexits sichtbar in den Runtime-Log schreiben
+trap 'rt_log "FATAL: start.sh-Fehler — Befehl: ${BASH_COMMAND} | Zeile ~${LINENO}"' ERR
 
 if [ -f "${RUNTIME_LOG}" ] && [ "$(stat -c%s "${RUNTIME_LOG}" 2>/dev/null || echo 0)" -gt 52428800 ]; then
     mv -f "${RUNTIME_LOG}" "${RUNTIME_LOG}.old" 2>/dev/null || true
@@ -88,11 +90,14 @@ rt_log "Mount-Guard OK: SAVED ist Mountpoint -> ${SAVED_MOUNT}"
 
 # --- Spiel-Update beim Start (UPDATE_ON_START — bewährter Flow) ---
 if [ "${UPDATE_ON_START:-true}" = "true" ]; then
-    rt_log "DepotDownloader: App ${APPID} (alle Linux-Depots, -validate)..."
+    rt_log "DepotDownloader: App ${APPID} (alle Linux-Depots, -validate${DEPOT_MANIFEST_PIN:+, PINNED Manifest ${DEPOT_MANIFEST_PIN}})..."
     DD_EXIT=0
-    /depotdownloader/DepotDownloader \
+    MANIFEST_ARGS=""
+    [ -n "${DEPOT_MANIFEST_PIN:-}" ] && MANIFEST_ARGS="-manifest ${DEPOT_MANIFEST_PIN}"
+    timeout 600 /depotdownloader/DepotDownloader \
         -app "${APPID}" \
         -os linux \
+        ${MANIFEST_ARGS} \
         -dir "${SERVER_DIR}" \
         -validate > "${DD_LOG}" 2>&1 || DD_EXIT=$?
 
@@ -105,6 +110,47 @@ if [ "${UPDATE_ON_START:-true}" = "true" ]; then
     fi
 else
     rt_log "UPDATE_ON_START=false - Depot-Check übersprungen."
+fi
+# --- Mods (CONAN_MODS = kommagetrennte Workshop-IDs der Client-App 440900) ---
+# Mechanik (belegt: Pterodactyl Yolk/Egg + indifferentbroccoli-Referenz):
+# PAK-Download via DepotDownloader -app 440900 -pubfile <ID> nach
+# ConanSandbox/Mods/<ID>/, Liste in ConanSandbox/Mods/modlist.txt (Zeilen
+# *<relativer Pfad>.pak) — Server lädt automatisch, ohne Extra-Start-Argument.
+# Fail-safe: modlist.txt wird nur ersetzt, wenn ALLE Downloads klappten;
+# ein hängender Download bricht nach 300 s ab.
+if [ -n "${CONAN_MODS:-}" ]; then
+    MODS_DIR="./ConanSandbox/Mods"
+    mkdir -p "${MODS_DIR}"
+    MODLIST_TMP="${MODS_DIR}/modlist.new"
+    : > "${MODLIST_TMP}"
+    MOD_FAIL=0
+    for MOD_ID in ${CONAN_MODS//,/ }; do
+        MOD_ID="${MOD_ID//[[:space:]]/}"
+        case "${MOD_ID}" in ''|*[!0-9]*) rt_log "WARN: ungültige Mod-ID '${MOD_ID}' — übersprungen."; MOD_FAIL=$((MOD_FAIL+1)); continue;; esac
+        rt_log "Mod ${MOD_ID}: Download via DepotDownloader (App 440900, -pubfile)..."
+        if timeout 300 /depotdownloader/DepotDownloader -app 440900 -pubfile "${MOD_ID}" \
+               -dir "${MODS_DIR}/${MOD_ID}" -validate \
+               > "${DD_LOG%.log}-mod-${MOD_ID}.log" 2>&1; then
+            rt_log "Mod ${MOD_ID}: Download OK."
+        else
+            rt_log "WARN: Mod ${MOD_ID} Download fehlgeschlagen/Timeout — Details: ${DD_LOG%.log}-mod-${MOD_ID}.log"
+            MOD_FAIL=$((MOD_FAIL+1))
+        fi
+        find "${MODS_DIR}/${MOD_ID}" -maxdepth 2 -name "*.pak" -type f 2>/dev/null | while IFS= read -r PAK; do
+            echo "*${PAK#"${MODS_DIR}/"}" >> "${MODLIST_TMP}"
+        done
+    done
+    MOD_COUNT=$(grep -c '\*' "${MODLIST_TMP}" 2>/dev/null || true)
+    if [ "${MOD_FAIL}" -eq 0 ]; then
+        mv -f "${MODLIST_TMP}" "${MODS_DIR}/modlist.txt"
+        rt_log "Modlist aktualisiert: ${MOD_COUNT} PAKe → ConanSandbox/Mods/modlist.txt"
+    else
+        rm -f "${MODLIST_TMP}"
+        [ -f "${MODS_DIR}/modlist.txt" ] || : > "${MODS_DIR}/modlist.txt"
+        rt_log "WARN: ${MOD_FAIL} Mod-Fehler — modlist.txt NICHT ersetzt (alter Stand: $(grep -c '\*' "${MODS_DIR}/modlist.txt" 2>/dev/null || echo 0) PAKe)."
+    fi
+else
+    rt_log "CONAN_MODS leer — keine Mods geladen."
 fi
 
 
