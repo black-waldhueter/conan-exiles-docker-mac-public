@@ -94,7 +94,6 @@ if [ "${UPDATE_ON_START:-true}" = "true" ]; then
     timeout 600 /depotdownloader/DepotDownloader \
         -app "${APPID}" \
         -os linux \
-        ${MANIFEST_ARGS} \
         -dir "${SERVER_DIR}" \
         -validate > "${DD_LOG}" 2>&1 || DD_EXIT=$?
 
@@ -147,7 +146,7 @@ if [ -n "${CONAN_MODS:-}" ]; then
         rt_log "WARN: ${MOD_FAIL} Mod-Fehler — modlist.txt NICHT ersetzt (alter Stand: $(grep -c '\*' "${MODS_DIR}/modlist.txt" 2>/dev/null || echo 0) PAKe)."
     fi
 else
-    rt_log "CONAN_MODS leer — keine Mods geladen."
+    rt_log "CONAN_MODS leer — modlist.txt UNVERÄNDERT lassen (bestehende Mods bleiben aktiv)."
 fi
 
 
