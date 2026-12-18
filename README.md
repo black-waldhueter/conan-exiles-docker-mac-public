@@ -34,6 +34,8 @@ Server browser note: after the 10 Dec 2026 FLS backend migration, registration b
 
 ## Quick start
 
+**Zero-to-server in ~10 minutes, copy-paste only:** **[QUICKSTART.md](QUICKSTART.md)** — no prior Docker/git knowledge needed.
+
 Full step-by-step installation guide (incl. recommended setup): **[INSTALL.md](INSTALL.md)**.
 
 ```bash
