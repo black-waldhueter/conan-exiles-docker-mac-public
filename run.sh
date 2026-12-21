@@ -2,10 +2,10 @@
 # =============================================================================
 # Dedicated Game Server - Run Script (Framework, spielagnostisch)
 # =============================================================================
-# Steuerung EVERYTHING über dieses Skript: Betrieb, Backups, Automatik.
-# Spiel-Profil: game.conf  |  Container/Betrieb: .env
-# Neues Spiel-Projekt anlegen: ./new-game.sh  (im Framework-Ordner)
-# Autor: Waldhüter
+# Control EVERYTHING through this script: operation, backups, automation.
+# Game profile: game.conf  |  container/operation: .env
+# Create a new game project: ./new-game.sh  (in the framework folder)
+# Author: Waldhüter
 # =============================================================================
 
 set -euo pipefail
@@ -15,7 +15,7 @@ COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.yml"
 ENV_FILE="${SCRIPT_DIR}/.env"
 GAME_CONF="${SCRIPT_DIR}/game.conf"
 
-# launchd-Jobs bekommen keinen interaktiven PATH - hier fest setzen
+# launchd jobs get no interactive PATH - set it explicitly here
 export PATH="/opt/homebrew/bin:/usr/local/bin:/Applications/Docker.app/Contents/Resources/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 LOG_DIR="${SCRIPT_DIR}/logs"
@@ -23,23 +23,23 @@ LOCK_DIR="${SCRIPT_DIR}/.run-sh.lock"
 LOCK_MAX_AGE=14400
 BACKUP_KEEP="${BACKUP_KEEP:-10}"
 
-# Save-Games/Weltdaten: Standard-Root (iCloud-Sync = Online-Backup der Welten!)
-# Projekt-spezifischer Zielordner via SAVES_DIR in .env (Wizard: ./new-game.sh / ./run.sh setup)
+# Save games/world data: default root (iCloud sync = online backup of the worlds!)
+# Project-specific target folder via SAVES_DIR in .env (wizard: ./new-game.sh / ./run.sh setup)
 SAVES_DEFAULT_ROOT="${HOME}/Documents/Docker/Dedicated Server"
 
-# Colors - nur im TTY (Logdateien bleiben clean)
+# Colors - TTY only (log files stay clean)
 if [[ -t 1 ]]; then
     RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
 else
     RED=''; GREEN=''; YELLOW=''; BLUE=''; NC=''
 fi
 
-# Log-Helfer: Zeile mit Zeitstempel; warn/error nach stderr, error beendet
+# Log helpers: line with timestamp; warn/error to stderr, error exits
 log()   { echo -e "${GREEN}[$(date '+%Y-%m-%d %H:%M:%S')]${NC} $1"; }
 warn()  { echo -e "${YELLOW}[$(date '+%Y-%m-%d %H:%M:%S')] WARNING:${NC} $1"; }
 error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] ERROR:${NC} $1"; exit 1; }
 
-# --- game.conf lesen (Spiel-Profil; wird von new-game.sh geschrieben) ---
+# --- read game.conf (game profile; written by new-game.sh) ---
 load_game_conf() {
     if [ ! -f "${GAME_CONF}" ]; then
         if [ -f "${GAME_CONF}.example" ] && [ -f "${SCRIPT_DIR}/new-game.sh" ]; then
@@ -58,31 +58,31 @@ load_game_conf() {
     : "${UPDATE_HOUR:?game.conf: UPDATE_HOUR fehlt}"
     : "${UPDATE_MINUTE:?game.conf: UPDATE_MINUTE fehlt}"
 
-    # Täglicher Restart: Zeitpunkt optional (Default 04:30). Fehlende Keys in
-    # altem game.conf greifen auf die Defaults zurück (rückwärtskompatibel).
-    # RESTART_ENABLED=false in game.conf stellt den Restart-Agent ab.
+    # Daily restart: time optional (default 04:30). Missing keys in
+    # an older game.conf fall back to the defaults (backward compatible).
+    # RESTART_ENABLED=false in game.conf disables the restart agent.
     RESTART_ENABLED="${RESTART_ENABLED:-true}"
     RESTART_HOUR="${RESTART_HOUR:-4}"
     RESTART_MINUTE="${RESTART_MINUTE:-30}"
 
-    # LaunchAgent-Labels (pro Spiel eindeutig)
+    # LaunchAgent labels (unique per game)
     AGENT_LABEL="com.waldhueter.${GAME_ID}.update"
     AGENT_LABEL_BACKUP="com.waldhueter.${GAME_ID}.backup"
     AGENT_LABEL_RESTART="com.waldhueter.${GAME_ID}.restart"
-    # Legacy-Muster für Zombie-Sweep (optional in game.conf: LEGACY_PATTERNS)
+    # Legacy patterns for the zombie sweep (optional in game.conf: LEGACY_PATTERNS)
     LEGACY_PATTERNS="${LEGACY_PATTERNS:-${GAME_ID}}"
 }
 
-# Einzelnen Wert aus .env lesen (robust gegen CR, Quotes, '=' im Wert)
+# Read a single value from .env (robust against CR, quotes, '=' in the value)
 read_env_var() {
     local KEY="$1"
     grep -E "^${KEY}=" "${ENV_FILE}" 2>/dev/null | head -n1 | cut -d= -f2- \
         | sed -e 's/\r$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true
 }
 
-# Wert in .env setzen (vorhandene Zeile ersetzen, sonst anhängen).
-# '|' ist sed-Delimiter (Pfade enthalten Spaces/NBSP); '&', '\' und '|' im
-# VALUE müssen escaped werden, sonst bricht der sed-Ersatz.
+# Write a value into .env (replace an existing line, otherwise append).
+# '|' is the sed delimiter (paths contain spaces/NBSP); '&', '\' and '|' in
+# VALUE must be escaped, otherwise the sed replacement breaks.
 write_env_var() {
     local KEY="$1" VALUE="$2" ESCAPED
     ESCAPED="$(printf '%s' "${VALUE}" | sed -e 's/[\\&|]/\\&/g')"
@@ -93,12 +93,12 @@ write_env_var() {
     fi
 }
 
-# Servername für Ordner-/Dateinamen sicher machen
+# Make the server name safe for folder/file names
 sanitize_name() {
     printf '%s' "$1" | tr ' ' '_' | tr -d '/:*?"<>|' | sed -e 's/\r$//' -e 's/[[:space:]]*$//' || true
 }
 
-# Effektives Saves-Verzeichnis (aus .env, sonst projekt-intern)
+# Effective saves directory (from .env, otherwise project-internal)
 saves_dir_effective() {
     local ENV_SAVES
     ENV_SAVES="$(read_env_var SAVES_DIR)"
@@ -109,7 +109,7 @@ saves_dir_effective() {
     fi
 }
 
-# Warten bis Docker Desktop erreichbar ist (startet ihn ggf. selbst)
+# Wait until Docker Desktop is reachable (starts it itself if needed)
 wait_for_docker() {
     local TIMEOUT="${1:-300}"
     local STARTED
@@ -132,7 +132,7 @@ wait_for_docker() {
     log "Docker bereit (nach $(( $(date +%s) - STARTED ))s)."
 }
 
-# Lock gegen parallele Läufe (manuell + geplant)
+# Lock against parallel runs (manual + scheduled)
 acquire_lock() {
     local NOW MTIME AGE OWNER
     NOW="$(date +%s)"
@@ -158,7 +158,7 @@ acquire_lock() {
     fi
 }
 
-# Pflicht-Variablen aus .env prüfen (Liste in game.conf: REQUIRED_ENV, Komma-getrennt)
+# Check required variables from .env (list in game.conf: REQUIRED_ENV, comma-separated)
 validate_required_env() {
     local KEY VAL
     for KEY in ${REQUIRED_ENV:-}; do
@@ -170,11 +170,11 @@ ${GAME_NAME} braucht diesen Wert - siehe README/Setup-Hinweise."
     done
 }
 
-# Saves als tar.gz sichern - via Docker-Container (launchd-sicher):
-# geplante Läufe (launchd-bash) dürfen NICHT direkt in geschützte Ordner
-# schreiben; Docker Desktop braucht dafür nur seine EINMALIGE Freigabe.
-# Fällt auf bash zurück, wenn das Image fehlt (nur projekt-interner Pfad).
-# DEST = vollständiger tar.gz-Pfad; Archiv enthält Saves relativ zu SRC.
+# Back up saves as tar.gz - via a Docker container (launchd-safe):
+# scheduled runs (launchd bash) must NOT write directly into protected folders;
+# Docker Desktop only needs its ONE-TIME grant for that.
+# Falls back to bash if the image is missing (project-internal path only).
+# DEST = full tar.gz path; the archive contains saves relative to SRC.
 backup_saves_targz() {
     local DEST="$1"
     local SRC
@@ -191,7 +191,7 @@ backup_saves_targz() {
     mkdir -p "$(dirname "${DEST}")"
 
     if docker images -q "${IMAGE}" 2>/dev/null | grep -q .; then
-        # --entrypoint tar ist PFLICHT: das Image hat ENTRYPOINT init.sh
+        # --entrypoint tar is MANDATORY: the image has ENTRYPOINT init.sh
         if docker run --rm --entrypoint tar \
             -v "${SRC}:/src:ro" \
             -v "$(cd "$(dirname "${DEST}")" && pwd):/dst" \
@@ -205,15 +205,15 @@ backup_saves_targz() {
     tar -czf "${DEST}" -C "$(dirname "${SRC}")" "$(basename "${SRC}")" 2>/dev/null
 }
 
-# Saves aus tar.gz wiederherstellen (INTERAKTIV - Terminal hat die Freigaben;
-# niemals aus geplanten Läufen benutzen!). Versteht beide Tar-Formate:
-# Docker-Backup (./datei…) und alte Checkpoints (saves/…)
+# Restore saves from a tar.gz (INTERACTIVE - the terminal has the grants;
+# never use from scheduled runs!). Understands both tar formats:
+# Docker backup (./file…) and older checkpoints (saves/…)
 restore_saves_targz() {
     local TAR_FILE="$1"
     local SRC TMP
     SRC="$(saves_dir_effective)"
-    # Temp-Ordner NEBEN SRC (nicht darin): der mv-Loop würde sonst über den
-    # eigenen Temp-Ordner stolpern
+    # Temp folder NEXT TO SRC (not inside it): otherwise the mv loop would trip over
+    # its own temp folder
     TMP="${SRC}.restore-tmp-$$"
 
     mkdir -p "${SRC}" "${TMP}"
@@ -222,8 +222,8 @@ restore_saves_targz() {
         error "Tar konnte nicht entpackt werden: ${TAR_FILE}"
     }
 
-    # Falls das Archiv genau EINEN Unterordner enthält (altes Format), dessen
-    # Inhalt eine Ebene hochziehen
+    # If the archive contains exactly ONE subfolder (old format), move its
+    # contents one level up
     local ENTRIES INNER
     ENTRIES=$(ls -A "${TMP}" 2>/dev/null | wc -l | tr -d ' ')
     if [ "${ENTRIES}" = "1" ]; then
@@ -239,12 +239,12 @@ restore_saves_targz() {
         done
     fi
 
-    # Inhalt (inkl. Dotfiles) ins Saves-Verzeichnis
+    # Contents (incl. dotfiles) into the saves directory
     ( shopt -s dotglob; mv "${TMP}"/* "${SRC}/" 2>/dev/null ) || true
     rm -rf "${TMP}"
 }
 
-# Schutz gegen misskonfigurierte SAVES_DIR (purge/restore löschen den Pfad!)
+# Protection against a misconfigured SAVES_DIR (purge/restore delete that path!)
 validate_saves_dir_safety() {
     local S="$1"
     case "${S}" in
@@ -262,7 +262,7 @@ Bitte einen dedizierten Unterordner wählen (z. B. ~/Documents/Docker/Dedicated 
     fi
 }
 
-# Voraussetzungen: game.conf + .env + docker compose; setzt CONTAINER_NAME/IMAGE
+# Prerequisites: game.conf + .env + docker compose; sets CONTAINER_NAME/IMAGE
 check_prerequisites() {
     load_game_conf
 
@@ -297,8 +297,8 @@ check_prerequisites() {
 }
 
 # Build the Docker image
-# Cache-freundlich: nur geänderte Layer neu bauen (start.sh-Iterationen dauern
-# sonst Minuten). --no-cache nur bei bewusstem Frischbau nötig.
+# Cache-friendly: only rebuild changed layers (otherwise start.sh iterations
+# take minutes). --no-cache is only needed for a deliberate fresh build.
 cmd_build() {
     log "Building Docker image (${IMAGE_NAME})..."
     ${DOCKER_COMPOSE} -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" build
@@ -309,7 +309,7 @@ cmd_build() {
 cmd_up() {
     log "Starting ${GAME_NAME} server..."
 
-    # Ersteinrichtung: Save-Ordner wählen (nur interaktiv)
+    # First-time setup: pick the save folder (interactive only)
     if [[ -t 0 ]] && [ -z "$(read_env_var SAVES_DIR)" ] && [ ! -f "${ENV_FILE}.saves-internal" ]; then
         log "Ersteinrichtung: Wo sollen Save-Games/Weltdaten liegen?"
         cmd_setup
@@ -336,7 +336,7 @@ cmd_logs() {
     ${DOCKER_COMPOSE} -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" logs -f
 }
 
-# Setup-Wizard: Save-Ordner wählen + in .env hinterlegen
+# Setup wizard: pick the save folder + store it in .env
 cmd_setup() {
     log "=== Setup: Save-Games/Weltdaten-Ordner (${GAME_NAME}) ==="
     echo ""
@@ -375,7 +375,7 @@ cmd_setup() {
     esac
 
     if [ -n "${SAVES_DIR}" ]; then
-        # Gleicher Schutz wie restore/purge: kein System-/Home-Ordner als Save-Pfad
+        # Same protection as restore/purge: no system/home folder as the save path
         validate_saves_dir_safety "${SAVES_DIR}"
         if [ ! -d "${SAVES_DIR}" ]; then
             read -r -p "Ordner existiert nicht. Anlegen? (${SAVES_DIR}) (yes/no): " MKDIR_OK
@@ -391,8 +391,8 @@ cmd_setup() {
         log "Save-Ordner gesetzt: ${SAVES_DIR}"
         log "→ docker-compose.yml mountet diesen Pfad automatisch."
 
-        # Docker-Freigabe (TCC) JETZT interaktiv anstoßen, damit geplante
-        # Backups später nicht daran scheitern
+        # Trigger the Docker grant (TCC) NOW, interactively, so scheduled
+        # backups do not fail on it later
         log "Prüfe Docker-Zugriff auf den Ordner (macOS fragt ggf. nach Freigabe)..."
         if docker run --rm -v "${SAVES_DIR}:/probe" alpine sh -c 'touch /probe/.rw-probe 2>/dev/null && rm -f /probe/.rw-probe' >/dev/null 2>&1; then
             log "Docker-Zugriff auf Save-Ordner OK ✓"
@@ -410,10 +410,10 @@ cmd_setup() {
     log "Setup abgeschlossen ✓"
 }
 
-# Alte Backups aufräumen (behält die BACKUP_KEEP neuesten jeder Sorte):
-#   1. tar.gz-Dateien: Checkpoints (cmd_checkpoint) + pre-update-Backups (cmd_update)
-#   2. pre-restore-* Ordner: entstehen nur bei alten Versionen (jetzt: tar.gz) -
-#      Aufräumen bleibt als Legacy-Behandlung bestehen
+# Clean up old backups (keeps the BACKUP_KEEP newest of each kind):
+#   1. tar.gz files: checkpoints (cmd_checkpoint) + pre-update backups (cmd_update)
+#   2. pre-restore-* folders: only created by old versions (now: tar.gz) -
+#      the cleanup stays in place as legacy handling
 cmd_prune_backups() {
     local BACKUP_DIR="${SCRIPT_DIR}/backups"
     local KEEP="${BACKUP_KEEP}"
@@ -422,9 +422,9 @@ cmd_prune_backups() {
     [ -d "${BACKUP_DIR}" ] || return 0
     [[ "${KEEP}" =~ ^[0-9]+$ ]] || error "BACKUP_KEEP muss eine Zahl sein."
 
-    # Pro Backup-Sorte die neuesten KEEP behalten - sonst würde sich die Menge
-    # der täglichen Restart-Backups die Update-/Checkpoint-Backups aus dem
-    # Zeitfenster drängen. Legacy-Namenskonvention <game-id>-backup-* ebenfalls.
+    # Keep the newest KEEP per backup kind - otherwise the number of daily
+    # restart backups would push update/checkpoint backups out of the
+    # keep window. Legacy naming convention <game-id>-backup-* handled the same way.
     prune_tar_family() {
         local PATTERN="$1" COUNT_F=0 FILE
         while IFS=$'\t' read -r _ FILE; do
@@ -459,9 +459,9 @@ cmd_prune_backups() {
     )
 }
 
-# Server starten und verifizieren (mit Wiederholungsversuchen).
-# Gemeinsamer Pfad von update + daily-restart: geplante Läufe brauchen einen
-# BEWEISEN aktiven Container am Ende (Lehre 23.09: kein OK ohne Artefakt).
+# Start the server and verify it (with retries).
+# Shared path of update + daily-restart: scheduled runs need a
+# PROVEN running container at the end - no OK without an artifact.
 start_server_verified() {
     if ! cmd_up; then
         warn "Start fehlgeschlagen - letzter Versuch..."
@@ -483,19 +483,19 @@ start_server_verified() {
 }
 
 # ============================================================================
-# Update-Check (check-first, portiert aus RS-Live 13.10): DepotDownloader
-# ladet IMMER zuerst das aktuelle Manifest. Wir vergleichen diese ID mit dem
-# letzten bekannten Stand (.last-known-manifest):
-#   gleich  -> kein Update -> Server bleibt an (kein unnötiger Neustart!)
-#   anders  -> Update da  -> normaler update-Flow (Backup -> Stop -> Start)
-# Technik: kurzlebiger Wegwerf-Container aus dem Projekt-Image; bricht
-# SOBALD die Manifest-ID im Log steht ab (kill nach Fund, max 60s) -
-# es wird nur das Manifest gelesen, KEINE Spiel-Dateien.
+# Update check (check-first, ported from RS-Live on 2026-10-13): DepotDownloader
+# ALWAYS fetches the current manifest first. We compare that ID with the
+# last known state (.last-known-manifest):
+#   same  -> no update -> server stays up (no unnecessary restart!)
+#   other -> update due -> normal update flow (backup -> stop -> start)
+# Technique: short-lived throwaway container from the project image; aborts
+# AS SOON AS the manifest ID appears in the log (kill after the match, max 60s) -
+# only the manifest is read, NO game files.
 # ============================================================================
 KNOWN_MANIFEST_FILE="${SCRIPT_DIR}/.last-known-manifest"
 
-# Fragt Steam nach dem AKTUELLEN Manifest-Stand (ohne den Server anzuhalten!)
-# und gibt die Manifest-ID auf stdout aus; leer = Check fehlgeschlagen.
+# Asks Steam for the CURRENT manifest state (without stopping the server!)
+# and prints the manifest ID to stdout; empty = check failed.
 probe_latest_manifest() {
     local PROBE_LOG="${SCRIPT_DIR}/logs/manifest-probe.log"
     local PROBE_ID="" APPID DEPOT IMAGE DPID
@@ -525,8 +525,8 @@ probe_latest_manifest() {
         [ -n "${PROBE_ID}" ] && break
         sleep 1
     done
-    # Fix 03.10 (Beweis 25.09): 'docker kill' verunreinigt die Ausgabe —
-    # >/dev/null 2>&1 ist PFLICHT.
+    # Fix 2026-10-03 (proof 2026-09-25): 'docker kill' pollutes the output —
+    # >/dev/null 2>&1 is MANDATORY.
     docker kill "manifest-probe-$$" >/dev/null 2>&1 || true
     wait "${DPID}" 2>/dev/null || true
 
@@ -537,9 +537,9 @@ probe_latest_manifest() {
     return 0
 }
 
-# FALSCH-POSITIV-BRILLE: gültige Manifest-ID = 16-19 Ziffen. Buchstaben/
-# Bindestriche = Schrott (z. B. Containername) — Reset auf bewiesenen Stand
-# aus last-run.log statt stündlichen Fehlalarm.
+# Anti-false-positive guard: a valid manifest ID is 16-19 digits. Letters/
+# dashes are garbage (e.g. a container name) — reset to the proven state
+# from last-run.log instead of hourly false alarms.
 sanitize_known_manifest() {
     local KMF_VAL PROVEN
     KMF_VAL="$(cat "${KNOWN_MANIFEST_FILE}" 2>/dev/null | head -n1 || true)"
@@ -565,7 +565,7 @@ check_for_game_update() {
     log "Prüfe auf Spiel-Update (Manifest-Abgleich via DepotDownloader)..."
     LATEST="$(probe_latest_manifest || true)"
 
-    # LATEST hart validieren BEVOR etwas geschrieben wird
+    # Hard-validate LATEST BEFORE anything is written
     LATEST="$(printf '%s\n' "${LATEST}" | head -n1 | grep -oE '^[0-9]{16,19}$' || true)"
     if [ -z "${LATEST}" ]; then
         warn "Manifest-Check lieferte keine gültige ID - Details: ${SCRIPT_DIR}/logs/manifest-probe.log"
@@ -591,7 +591,7 @@ check_for_game_update() {
     return 1
 }
 
-# Prüft auf Spiel-Update OHNE den Server anzuhalten (nur Manifest-Abgleich)
+# Checks for a game update WITHOUT stopping the server (manifest comparison only)
 cmd_check_update() {
     wait_for_docker
     local RC=0
@@ -606,13 +606,13 @@ cmd_check_update() {
     fi
 }
 
-# Haupt-Update: Backup -> Stop -> Start (nur wenn der Server läuft;
-# ein bewusst gestoppter Server bleibt gestoppt - der Nachlauf soll
-# niemanden überraschend wecken).
-# CHECK-FIRST (13.10): Neustart NUR bei echtem Manifest-Wechsel (oder force).
-# Das Spiel-Update selbst läuft beim CONTAINER-START (UPDATE_ON_START=true
-# -> scripts/start.sh -> DepotDownloader). Ein 'docker compose build' würde
-# nur Runtime-Layer neu bauen (reine Wartezeit, kein Spiel-Update).
+# Main update: backup -> stop -> start (only if the server is running;
+# a deliberately stopped server stays stopped - the follow-up run should
+# not wake anyone unexpectedly).
+# CHECK-FIRST (2026-10-13): restart ONLY on a real manifest change (or force).
+# The game update itself runs at CONTAINER START (UPDATE_ON_START=true
+# -> scripts/start.sh -> DepotDownloader). A 'docker compose build' would
+# only rebuild runtime layers (pure waiting time, no game update).
 cmd_update() {
     local BACKUP_TAR=""
     local FORCE="${1:-}"
@@ -640,22 +640,22 @@ cmd_update() {
         log "Erzwungener Update-Lauf (--force) - Backup + Neustart."
     fi
 
-    # Pflicht-Variablen VOR dem Stoppen prüfen (Server läuft sonst nicht wieder an)
+    # Check required variables BEFORE stopping (otherwise the server will not come back up)
     validate_required_env
 
-    # Backup saves before update (tar.gz via Docker - launchd-sicher)
+    # Back up saves before the update (tar.gz via Docker - launchd-safe)
     BACKUP_TAR="${SCRIPT_DIR}/backups/pre-update-$(date +%Y%m%d-%H%M%S)-$$.tar.gz"
     if ! backup_saves_targz "${BACKUP_TAR}"; then
-        # Lehre 03.10: Kein Neustart ohne rettendes Backup — besser das
-        # Update wartet einen Zyklus, als Saves blind zu riskieren.
+        # No restart without a rescuing backup — better that
+        # the update waits one cycle than to blindly risk saves.
         error "Backup fehlgeschlagen/zu klein — Abbruch OHNE Neustart (Server bleibt AN). Erst Saves prüfen!"
     fi
     log "Saves backed up to ${BACKUP_TAR}"
 
-    # Stoppen (sauber, inkl. Netzwerk)
+    # Stop (clean, incl. network)
     cmd_down || warn "compose down meldete Fehler - fahre fort."
 
-    # Neu starten - Spiel-Update zieht beim Start
+    # Restart - the game update runs at start
     log "Starte Server neu (Spiel-Update läuft beim Start)..."
     start_server_verified
 
@@ -677,7 +677,7 @@ cmd_status() {
     echo "  $(saves_dir_effective)"
 }
 
-# Restart server (beweist am Ende den laufenden Container)
+# Restart the server (proves the running container at the end)
 cmd_restart() {
     log "Restarting server..."
     cmd_down || true
@@ -686,9 +686,9 @@ cmd_restart() {
     log "Server läuft wieder."
 }
 
-# Täglicher Restart (LaunchAgent): Backup -> Stop -> Start. Frischt den Server
-# ab (Memory/Session-Leaks) und läuft UNABHÄNGIG vom Spiel-Update.
-# Nur wenn der Server läuft - ein bewusst gestoppter Server bleibt gestoppt
+# Daily restart (LaunchAgent): backup -> stop -> start. Freshens the server up
+# (memory/session leaks) and runs INDEPENDENTLY of the game update.
+# Only if the server is running - a deliberately stopped server stays stopped
 # (gleiche Regel wie cmd_update).
 cmd_daily_restart() {
     wait_for_docker
@@ -698,10 +698,10 @@ cmd_daily_restart() {
         return 0
     fi
 
-    # Pflicht-Variablen VOR dem Stoppen prüfen (Server läuft sonst nicht wieder an)
+    # Check required variables BEFORE stopping (otherwise the server will not come back up)
     validate_required_env
 
-    # Saves vor dem Stop sichern (tar.gz via Docker - launchd-sicher)
+    # Save the saves before stopping (tar.gz via Docker - launchd-safe)
     local BACKUP_TAR="${SCRIPT_DIR}/backups/pre-restart-$(date +%Y%m%d-%H%M%S)-$$.tar.gz"
     if backup_saves_targz "${BACKUP_TAR}"; then
         log "Saves backed up to ${BACKUP_TAR}"
@@ -718,14 +718,14 @@ cmd_daily_restart() {
     log "Täglicher Restart abgeschlossen. Server läuft wieder."
 }
 
-# Create backup of saves (auch vom Backup-LaunchAgent aufgerufen)
+# Create backup of saves (also called by the backup LaunchAgent)
 cmd_checkpoint() {
     local BACKUP_DIR="${SCRIPT_DIR}/backups"
     local TIMESTAMP
     TIMESTAMP=$(date +%Y%m%d-%H%M%S)
     local BACKUP_PATH="${BACKUP_DIR}/${GAME_ID}-backup-${TIMESTAMP}.tar.gz"
 
-    # Docker ggf. selbst starten (Backup läuft sonst TCC-gefährdet über bash)
+    # Start Docker itself if needed (otherwise the backup runs via bash, TCC-risky)
     wait_for_docker
 
     mkdir -p "${BACKUP_DIR}"
@@ -758,10 +758,10 @@ cmd_backups() {
     echo "  $(saves_dir_effective)"
 }
 
-# Restore saves from backup - INTERAKTIV (Terminal hat die Freigaben für
-# geschützte Save-Ordner; niemals aus geplanten Läufen benutzen!).
-# Ablauf: Datei prüfen -> Bestätigung -> Server stoppen -> aktuelle Saves
-# sichern -> Zielpfad-Sicherheitsprüfung -> Ziel leeren -> entpacken
+# Restore saves from a backup - INTERACTIVE (the terminal has the grants for
+# protected save folders; never use from scheduled runs!).
+# Flow: check the file -> confirm -> stop the server -> back up current saves
+# -> target path safety check -> empty the target -> extract
 cmd_restore() {
     local BACKUP_DIR="${SCRIPT_DIR}/backups"
 
@@ -792,7 +792,7 @@ cmd_restore() {
         cmd_down
     fi
 
-    # Aktuelle Saves sichern (tar.gz, launchd-sicher via Docker)
+    # Back up the current saves (tar.gz, launchd-safe via Docker)
     local CURRENT_BACKUP="${BACKUP_DIR}/pre-restore-$(date +%Y%m%d-%H%M%S)-$$"
     if backup_saves_targz "${CURRENT_BACKUP}.tar.gz"; then
         log "Current saves backed up to ${CURRENT_BACKUP}.tar.gz"
@@ -810,11 +810,11 @@ cmd_restore() {
     log "Restore complete! Start server with './run.sh up'"
 }
 
-# Eine LaunchAgent-Plist schreiben + in gui-Domain laden (kein sudo)
+# Write a LaunchAgent plist + load it into the gui domain (no sudo)
 install_agent_plist() {
-    # INTERVAL (optional, 5. Parameter): gesetzt = StartInterval-Modus (alle N
-    # Sekunden, z. B. stündlicher Update-Check); leer = StartCalendarInterval
-    # (täglich zu HOUR:MINUTE). Beides ist launchd-nativ.
+    # INTERVAL (optional, 5th parameter): set = StartInterval mode (every N
+    # seconds, e.g. hourly update check); empty = StartCalendarInterval
+    # (daily at HOUR:MINUTE). Both are launchd-native.
     local LABEL="$1" SUBCOMMAND="$2" HOUR="$3" MINUTE="$4" INTERVAL="${5:-}"
     local PLIST_PATH="${HOME}/Library/LaunchAgents/${LABEL}.plist"
     local SCHEDULE_BLOCK
@@ -884,8 +884,8 @@ PLIST
     fi
 }
 
-# Installiert beide Automatik-Agents (Backup + Update) und räumt alte tote
-# Jobs weg (generischer Sweep über LEGACY_PATTERNS aus game.conf).
+# Installs both automation agents (backup + update) and cleans up old dead
+# jobs (generic sweep over LEGACY_PATTERNS from game.conf).
 cmd_schedule() {
     log "Installing automatic schedules (LaunchAgents, gui/UID) - ${GAME_NAME}..."
 
@@ -893,15 +893,22 @@ cmd_schedule() {
     command -v launchctl >/dev/null 2>&1 || error "launchctl fehlt (unmoeglich auf macOS)."
     mkdir -p "${HOME}/Library/LaunchAgents" "${LOG_DIR}"
 
-    # --- Alte, tote Jobs entfernen (generischer Zombie-Sweep) ---
-    # Kommas im Muster werden zu Regex-Alternativen ('a,b' -> 'a|b')
+    # --- Remove old, dead jobs (zombie sweep) ---
+    # Review 12/2026: only touch our own jobs. Match only against the
+    # com.waldhueter.* label prefix IN THE FILE NAME + LEGACY_PATTERNS in
+    # the content. Foreign plists that merely happen to contain "conan" stay
+    # untouched - no bootout/no rm against /Library/LaunchDaemons outside our own.
     local LEGACY_E
     LEGACY_E="$(printf '%s' "${LEGACY_PATTERNS}" | tr ',' '|')"
     log "Raeume alte toten Jobs auf (Muster: ${LEGACY_E})..."
 
     for SYSTEM_PLIST in /Library/LaunchDaemons/*.plist; do
+        SYSTEM_LABEL="$(basename "${SYSTEM_PLIST}" .plist)"
+        case "${SYSTEM_LABEL}" in
+            com.waldhueter.*|com.black-waldhueter.*) : ;;
+            *) continue ;;
+        esac
         if [ -f "${SYSTEM_PLIST}" ] && grep -qiE "${LEGACY_E}" "${SYSTEM_PLIST}" 2>/dev/null; then
-            SYSTEM_LABEL="$(basename "${SYSTEM_PLIST}" .plist)"
             log "  System-Job gefunden: ${SYSTEM_LABEL} - entferne (sudo-Passwort kann kommen)..."
             sudo launchctl bootout "system/${SYSTEM_LABEL}" 2>/dev/null || true
             sudo launchctl unload "${SYSTEM_PLIST}" 2>/dev/null || true
@@ -911,20 +918,24 @@ cmd_schedule() {
     done
 
     for USER_PLIST in "${HOME}/Library/LaunchAgents/"*.plist; do
+        USER_LABEL="$(basename "${USER_PLIST}" .plist)"
+        case "${USER_LABEL}" in
+            com.waldhueter.*|com.black-waldhueter.*) : ;;
+            *) continue ;;
+        esac
         if [ -f "${USER_PLIST}" ] \
             && [ "$(basename "${USER_PLIST}" .plist)" != "${AGENT_LABEL}" ] \
             && [ "$(basename "${USER_PLIST}" .plist)" != "${AGENT_LABEL_BACKUP}" ] \
             && [ "$(basename "${USER_PLIST}" .plist)" != "${AGENT_LABEL_RESTART}" ] \
             && grep -qiE "${LEGACY_E}" "${USER_PLIST}" 2>/dev/null; then
-            USER_LABEL="$(basename "${USER_PLIST}" .plist)"
             launchctl bootout "gui/$(id -u)/${USER_LABEL}" 2>/dev/null || true
             rm -f "${USER_PLIST}"
             log "  User-Agent (Zombie) entfernt: ${USER_LABEL} ✓"
         fi
     done
 
-    # --- TCC-Hartprüfung: In geschützten Ordnern stirbt der geplante Lauf.
-    # Besonderer Hinweis, wenn es die Framework-VORLAGE ist (Verwechslungs-Fall).
+    # --- TCC hard check: in protected folders the scheduled run will die.
+    # Special note when this is the framework TEMPLATE (confusion case).
     case "${SCRIPT_DIR}" in
         /Users/*/Documents/*|/Users/*/Desktop/*|/Users/*/Downloads/*)
             if [ -f "${SCRIPT_DIR}/new-game.sh" ]; then
@@ -939,7 +950,7 @@ dann hier erneut './run.sh schedule' ausfuehren."
             ;;
     esac
 
-    # --- Zeiten prüfen (launchd frisst Schrott sonst lautlos nicht mal) ---
+    # --- Validate times (otherwise launchd silently rejects junk) ---
     local T_VAL
     local HOUR_KEYS=("${BACKUP_HOUR}" "${UPDATE_HOUR}")
     local MINUTE_KEYS=("${BACKUP_MINUTE}" "${UPDATE_MINUTE}")
@@ -954,18 +965,18 @@ dann hier erneut './run.sh schedule' ausfuehren."
         [[ "${T_VAL}" =~ ^[0-9]+$ ]] && [ "${T_VAL}" -le 59 ] || error "Minute muss eine Zahl 0-59 sein ('$T_VAL')."
     done
 
-    # Führende Nullen weg ("05"->"5"): launchd-XML-Integer vermeiden;
-    # 10#-Prefix, damit "08"/"09" nicht als (ungültige) Oktale gelten.
-    # Validation hat oben digits-only bewiesen - Arithmetik ist hier sicher.
+    # Strip leading zeros ("05" -> "5"): avoid launchd XML-integer pitfalls;
+    # 10#-prefix so "08"/"09" are not treated as (invalid) octal.
+    # Validation proved digits-only above - arithmetic is safe here.
     BACKUP_HOUR=$((10#${BACKUP_HOUR:-0})); BACKUP_MINUTE=$((10#${BACKUP_MINUTE:-0}))
     UPDATE_HOUR=$((10#${UPDATE_HOUR:-0})); UPDATE_MINUTE=$((10#${UPDATE_MINUTE:-0}))
     if [ "${RESTART_ENABLED:-true}" = "true" ]; then
         RESTART_HOUR=$((10#${RESTART_HOUR:-4})); RESTART_MINUTE=$((10#${RESTART_MINUTE:-30}))
     fi
 
-    # --- Deaktivierte Agenten entfernen, falls sie schon installiert waren
-    # (RESTART_ENABLED=false beim Re-Schedule darf den Restart-Agent nicht
-    #  am Leben lassen - sonst feuert ein Ghost täglich weiter) ---
+    # --- Remove disabled agents if they were already installed
+    # (RESTART_ENABLED=false on re-schedule must not leave the restart agent
+    #  alive - otherwise a ghost keeps firing daily) ---
     if [ "${RESTART_ENABLED:-true}" != "true" ]; then
         if launchctl print "gui/$(id -u)/${AGENT_LABEL_RESTART}" >/dev/null 2>&1 || [ -f "${HOME}/Library/LaunchAgents/${AGENT_LABEL_RESTART}.plist" ]; then
             launchctl bootout "gui/$(id -u)/${AGENT_LABEL_RESTART}" 2>/dev/null || true
@@ -974,10 +985,10 @@ dann hier erneut './run.sh schedule' ausfuehren."
         fi
     fi
 
-    # --- Agents installieren (Zeiten aus game.conf) ---
-    # UPDATE_CHECK_HOURS (aus .env): gesetzt + Zahl > 0 = Update-Prüfung alle N
-    # Stunden (StartInterval-Modus; läuft './run.sh update' = check-first:
-    # Server bleibt an außer echtes Update). Leer = tägliche Uhrzeit.
+    # --- Install agents (times from game.conf) ---
+    # UPDATE_CHECK_HOURS (from .env): set + a number > 0 = update check every N
+    # hours (StartInterval mode; runs './run.sh update' = check-first:
+    # server stays up except for a real update). Empty = daily time of day.
     local UCH
     UCH="$(read_env_var UPDATE_CHECK_HOURS)"
     case "${UCH}" in ''|*[!0-9]*) UCH="" ;; esac
@@ -994,7 +1005,7 @@ dann hier erneut './run.sh schedule' ausfuehren."
     fi
 
     log ""
-    log "Zeitpläne (gui-Domain, LaunchAgents):"
+    log "Schedules (gui domain, LaunchAgents):"
     log "  Backup:   täglich $(printf '%02d:%02d' "${BACKUP_HOUR}" "${BACKUP_MINUTE}") Uhr (Saves-Checkpoint)"
     if [ -n "${UCH}" ]; then
         log "  Update:   alle ${UCH} Stunde(n) (Check-first: prüft Manifest, Neustart nur bei echtem Update)"
@@ -1010,7 +1021,7 @@ dann hier erneut './run.sh schedule' ausfuehren."
     log "Status:                     ./run.sh schedule-status"
 }
 
-# Deinstalliere die LaunchAgents
+# Uninstall the LaunchAgents
 cmd_unschedule() {
     log "Removing automatic schedules..."
 
@@ -1021,7 +1032,7 @@ cmd_unschedule() {
     done
 }
 
-# Status der LaunchAgents anzeigen
+# Show the LaunchAgent status
 cmd_schedule_status() {
     local UID_N
     UID_N="$(id -u)"
@@ -1049,7 +1060,7 @@ cmd_schedule_status() {
     log "Update-Fehler (${LOG_DIR}/$(basename "${AGENT_LABEL}").err.log):"
     tail -10 "${LOG_DIR}/$(basename "${AGENT_LABEL}").err.log" 2>/dev/null || echo "  (keine)"
 
-    # Restart-Tails nur zeigen, wenn der Agent aktiviert ist
+    # Show restart tails only if the agent is enabled
     if [ "${RESTART_ENABLED:-true}" = "true" ]; then
         echo ""
         log "Restart-Läufe (${LOG_DIR}/$(basename "${AGENT_LABEL_RESTART}").out.log):"
@@ -1064,8 +1075,8 @@ cmd_schedule_status() {
     tail -10 "${LOG_DIR}/$(basename "${AGENT_LABEL_BACKUP}").out.log" 2>/dev/null || echo "  (noch keine)"
 }
 
-# Startet den geplanten Weg SOFORT (echter Test des Autoupdate-Pfads).
-# 'kickstart -p' wartet NICHT auf das Ende - der Update läuft async.
+# Starts the scheduled path IMMEDIATELY (a real test of the auto-update path).
+# 'kickstart -p' does NOT wait for the end - the update runs async.
 cmd_schedule_run() {
     local UID_N
     UID_N="$(id -u)"
@@ -1089,7 +1100,7 @@ cmd_schedule_run() {
     log "  tail -40 ${LOG_DIR}/$(basename "${RUNNING}").out.log"
 }
 
-# Teste die Umgebung (sinnvoll vor ./run.sh schedule)
+# Test the environment (useful before ./run.sh schedule)
 cmd_test() {
     log "Testing environment (${GAME_NAME})..."
 
@@ -1099,10 +1110,10 @@ cmd_test() {
 
     [ -f "${COMPOSE_FILE}" ] || error "docker-compose.yml fehlt: ${COMPOSE_FILE}"
 
-    # Pflicht-Variablen früh prüfen (mit klarer Meldung statt späterem Stillstand)
+    # Check required variables early (clear message instead of a later standstill)
     validate_required_env
 
-    # TCC-Prognose: In geschützten Ordnern wird der geplante Lauf sterben.
+    # TCC prognosis: in protected folders the scheduled run will die.
     case "${SCRIPT_DIR}" in
         /Users/*/Documents/*|/Users/*/Desktop/*|/Users/*/Downloads/*)
             warn "Projekt liegt in TCC-geschuetztem Ordner - geplante Läufe brauchen eine Freigabe."
@@ -1119,7 +1130,7 @@ cmd_test() {
             ;;
     esac
 
-    # Docker-Zugriff auf den Save-Ordner beweisen (geplante Backups brauchen das)
+    # Prove Docker access to the save folder (scheduled backups need it)
     local SAVES_TARGET
     SAVES_TARGET="$(saves_dir_effective)"
     if [ -d "${SAVES_TARGET}" ] && docker info >/dev/null 2>&1; then
@@ -1192,7 +1203,7 @@ cmd_purge_saves() {
     log ""
 }
 
-# Uninstall everything — but NEVER game saves!
+# Uninstall everything — but NEVER the game saves!
 cmd_uninstall() {
     log "=== ${GAME_NAME} - Uninstall ==="
     log ""
@@ -1286,10 +1297,10 @@ EOF
 }
 
 # Main
-# Lock-Disziplin: acquire_lock NUR hier im Top-Level. update/restart/daily-restart/
-# checkpoint/restore rufen intern andere cmd_* auf - ein zweiter Lock dort würde
-# sich selbst blockieren. schedule-run (kickstart) landet im jeweiligen Top-Level-
-# Befehl (update|daily-restart|checkpoint) und bekommt denselben Schutz.
+# Lock discipline: acquire_lock ONLY here at top level. update/restart/daily-restart/
+# checkpoint/restore call other cmd_* internally - a second lock there would
+# block itself. schedule-run (kickstart) lands in the respective top-level
+# command (update|daily-restart|checkpoint) and gets the same protection.
 check_prerequisites
 
 case "${1:-help}" in

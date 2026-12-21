@@ -1,12 +1,16 @@
 #!/bin/bash
+# Author:  Waldhüter (github.com/black-waldhueter)
+# Project: conan-exiles-docker-mac-public
+# License: see LICENSE
+#
 # =============================================================================
-# Conan Exiles Dedicated Server — nativer Linux-Entrypoint (Enhanced, UE5)
+# Conan Exiles Dedicated Server — native Linux entrypoint (Enhanced, UE5)
 # =============================================================================
-# Bewährte Kette aus dem Enshrouded-Stack (13.10/15.10), native Variante:
-# DepotDownloader (Linux-Depot 443032, -validate) -> Binary-Beweis ->
-# INI-Config-Seed + Env-Overrides -> Server-Start (kein Wine/xvfb nötig).
-# start.sh als :ro-Volume gemountet — Fixes greifen nach 'up' OHNE Rebuild.
-# Lehre 23.09: laute Fehler, Exit-Codes gelesen, Manifest-Beweis ins Log.
+# Proven chain from the Enshrouded stack, native variant:
+# DepotDownloader (Linux depot 443032, -validate) -> binary proof ->
+# INI config seed + env overrides -> server start (no Wine/xvfb needed).
+# start.sh mounted as a :ro volume — fixes take effect after 'up' WITHOUT rebuild.
+# Loud errors, exit codes read, manifest proof into the log.
 # =============================================================================
 set -euo pipefail
 
@@ -19,8 +23,8 @@ DD_LOG="${DD_DIR}/last-run.log"
 cat /branding 2>/dev/null || true
 cd "${SERVER_DIR}"
 
-# --- Runtime-Log: alles AUCH ins gemountete Server-Verzeichnis (Diagnose
-# vom Mac aus ohne docker logs — bewährtes Muster) ---
+# --- Runtime log: everything ALSO into the mounted server directory (diagnosis
+# from the Mac without docker logs — proven pattern) ---
 RUNTIME_LOG="${SERVER_DIR}/conan_container_runtime.log"
 rt_log() { echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] $1" | tee -a "${RUNTIME_LOG}"; }
 
@@ -34,11 +38,11 @@ mkdir -p "${DD_DIR}" "${SERVER_DIR}/logs" \
          "${SERVER_DIR}/ConanSandbox/Saved/Logs" \
          "${SERVER_DIR}/ConanSandbox/Mods"
 
-# --- Ini-Handling: Seed nur falls Datei fehlt, dann gezielte Env-Overrides
-# (Server schreibt bei Shutdown selbst zurück — wir überschreiben nur KEYS,
-# die wir bewusst steuern; Verhalten analog zum Enshrouded-jq-Overrides) ---
+# --- INI handling: seed only if the file is missing, then targeted env overrides
+# (the server writes its own state back at shutdown — we override only KEYs
+# we deliberately control; behavior analogous to the Enshrouded jq overrides) ---
 ini_upsert() {
-    # $1 datei, $2 section, $3 key, $4 value
+    # $1 file, $2 section, $3 key, $4 value
     python3 - "$1" "$2" "$3" "$4" <<'PY'
 import sys, re, pathlib
 p = pathlib.Path(sys.argv[1]); sec, key, val = sys.argv[2], sys.argv[3], sys.argv[4]
@@ -77,8 +81,8 @@ ini_seed_if_missing() {
     fi
 }
 
-# --- Mount-Guard: ohne Bind KEIN Start (Lehre 23.11: One-off-Lauf würde sonst
-# still in den Install-Baum schreiben und der naechste 'up' verdeckt die Welt) ---
+# --- Mount guard: without a bind mount NO start (a one-off run would otherwise
+# silently write into the install tree and the next 'up' would hide the world) ---
 SAVED_MOUNT="/mnt/conan/server/ConanSandbox/Saved"
 if ! grep -qE "[[:space:]]${SAVED_MOUNT}([[:space:]]|$)" /proc/self/mountinfo; then
     rt_log "FATAL: ${SAVED_MOUNT} ist kein Mountpoint (${SAVES_DIR}-Bind fehlt)."
@@ -87,7 +91,7 @@ if ! grep -qE "[[:space:]]${SAVED_MOUNT}([[:space:]]|$)" /proc/self/mountinfo; t
 fi
 rt_log "Mount-Guard OK: SAVED ist Mountpoint -> ${SAVED_MOUNT}"
 
-# --- Spiel-Update beim Start (UPDATE_ON_START — bewährter Flow) ---
+# --- Game update at start (UPDATE_ON_START — proven flow) ---
 if [ "${UPDATE_ON_START:-true}" = "true" ]; then
     rt_log "DepotDownloader: App ${APPID} (alle Linux-Depots, -validate)..."
     DD_EXIT=0
@@ -107,13 +111,13 @@ if [ "${UPDATE_ON_START:-true}" = "true" ]; then
 else
     rt_log "UPDATE_ON_START=false - Depot-Check übersprungen."
 fi
-# --- Mods (CONAN_MODS = kommagetrennte Workshop-IDs der Client-App 440900) ---
-# Mechanik (belegt: Pterodactyl Yolk/Egg + indifferentbroccoli-Referenz):
-# PAK-Download via DepotDownloader -app 440900 -pubfile <ID> nach
-# ConanSandbox/Mods/<ID>/, Liste in ConanSandbox/Mods/modlist.txt (Zeilen
-# *<relativer Pfad>.pak) — Server lädt automatisch, ohne Extra-Start-Argument.
-# Fail-safe: modlist.txt wird nur ersetzt, wenn ALLE Downloads klappten;
-# ein hängender Download bricht nach 300 s ab.
+# --- Mods (CONAN_MODS = comma-separated workshop IDs of client app 440900) ---
+# Mechanics (proven: Pterodactyl Yolk/Egg + indifferentbroccoli reference):
+# PAK download via DepotDownloader -app 440900 -pubfile <ID> into
+# ConanSandbox/Mods/<ID>/, list in ConanSandbox/Mods/modlist.txt (lines
+# *<relative path>.pak) — the server loads automatically, without extra start argument.
+# Fail-safe: modlist.txt is only replaced if ALL downloads succeeded;
+# a hanging download aborts after 300 s.
 if [ -n "${CONAN_MODS:-}" ]; then
     MODS_DIR="./ConanSandbox/Mods"
     mkdir -p "${MODS_DIR}"
@@ -150,11 +154,11 @@ else
 fi
 
 
-# --- Binary-Beweis vor Start (Lehre: kein stiller Loop) ---
-# V2-Befund (Verifikation 14.11): Shipping-Binary ConanSandboxServer-Linux-Shipping
-# läuft mit cwd = Server-Root (Teriyakidactyl-Kontrakt: der native Launcher wechselt
-# erst ins Server-Root, dann startet er das Shipping-Binary) — Shipping bevorzugt,
-# Fallback: irgendein ConanSandboxServer* (Steam-Launch-Config nennt den Launcher).
+# --- Binary proof before start (no silent loop) ---
+# V2 finding (verification 2026-11-14): the shipping binary ConanSandboxServer-Linux-Shipping
+# runs with cwd = server root (the native launcher changes
+# into the server root first, then starts the shipping binary) — shipping preferred,
+# fallback: any ConanSandboxServer* (the Steam launch config names the launcher).
 BIN="$(find ConanSandbox/Binaries/Linux -maxdepth 1 -type f -name 'ConanSandboxServer-Linux-Shipping' 2>/dev/null | head -n1 || true)"
 if [ -z "${BIN}" ]; then
     BIN="$(find ConanSandbox/Binaries/Linux -maxdepth 1 -type f -name 'ConanSandboxServer*' 2>/dev/null | head -n1 || true)"
@@ -167,9 +171,9 @@ fi
 chmod +x "${BIN}"
 rt_log "Binary beweislich vorhanden: ${BIN}"
 
-# --- Start-Kontrakt: nativer Launcher statt direktem Shipping-Binary (14.12.) ---
-# Die FLS-Registrierung braucht das Launch-Umfeld des nativen Launchers
-# (cwd/LD-Pfade); belegt am funktionierenden Referenz-Docker (startet
+# --- Start contract: native launcher instead of direct shipping binary (2026-12-14) ---
+# The FLS registration needs the launch environment of the native launcher
+# (cwd/LD paths); proven against the working reference Docker (it launches
 # ConanSandboxServer.sh + Args -server -port -queryport).
 LAUNCH_SH="${SERVER_DIR}/ConanSandboxServer.sh"
 if [ -f "${LAUNCH_SH}" ]; then
@@ -180,11 +184,11 @@ else
     EXEC_PATH="${BIN}"
 fi
 
-# --- Steamworks-Anbindung (FLS-Registrierung/Browser-Listung) ===
-# Der Enhanced-Server registriert sich via Funcom-Backend (Fls) über Steamworks.
-# Ohne steamclient.so (SDK) + AppId-Init: "LogGameSession: Warning: Autologin
-# attempt failed, unable to register server!" -> Server unsichtbar im Browser.
-STEAM_APP_ID="440900"          # Client-App-ID (Enhanced-Client), nicht 443030
+# --- Steamworks integration (FLS registration/browser listing) ===
+# The Enhanced server registers itself via the Funcom backend (Fls) over Steamworks.
+# Without steamclient.so (SDK) + AppId init: "LogGameSession: Warning: Autologin
+# attempt failed, unable to register server!" -> server invisible in the browser.
+STEAM_APP_ID="440900"          # Client app ID (Enhanced client), not 443030
 export SteamAppId="${STEAM_APP_ID}"
 export SteamGameId="${STEAM_APP_ID}"
 echo "${STEAM_APP_ID}" > "${SERVER_DIR}/steam_appid.txt"
@@ -194,7 +198,7 @@ SDK="${HOME:-/home/steam}/.steam/sdk64"
 mkdir -p "${SDK}"
 SC="${SERVER_DIR}/linux64/steamclient.so"
 if [ ! -f "${SC}" ]; then
-    # Fallback: Steamworks SDK Redistributable (App 1007) laden
+    # Fallback: fetch the Steamworks SDK Redistributable (App 1007)
     rt_log "steamclient.so fehlt im Payload - lade Steamworks SDK Redist (App 1007)..."
     /depotdownloader/DepotDownloader \
         -app 1007 -os linux -dir "${SERVER_DIR}/.steamworks" \
@@ -208,7 +212,7 @@ else
     rt_log "WARNUNG: steamclient.so nicht verfügbar - FLS-Registrierung bleibt defekt."
 fi
 
-# --- Config: Seeds + Env-Overrides je Start ---
+# --- Config: seeds + env overrides per start ---
 CFG="ConanSandbox/Saved/Config/LinuxServer"
 ini_seed_if_missing "${CFG}/Engine.ini"         /opt/game/templates/Engine.ini
 ini_seed_if_missing "${CFG}/ServerSettings.ini" /opt/game/templates/ServerSettings.ini
@@ -216,45 +220,49 @@ ini_seed_if_missing "${CFG}/Game.ini"           /opt/game/templates/Game.ini
 
 ini_upsert "${CFG}/Engine.ini" URL Port "${GAME_PORT:-7777}"
 ini_upsert "${CFG}/Engine.ini" OnlineSubsystemNull GameServerQueryPort "${QUERY_PORT:-27015}"
-# Steam-OSS an (14.12., Phase 5): ohne diese Zeile erzeugt die Engine keine
-# Steam-Instanz (Log: nur NULL+Fls, "SteamSockets: Disabled due to no Steam OSS
-# running"), und der Fls-Autologin/RegisterServer scheitert. UE-Steam holt
-# sein Ticket aus dem SDK (steamclient.so unter ~/.steam/sdk64). Nach dem
-# 10.12.-Backend-Patch listet Funcom native Linux-Dedis ohnehin nicht mehr
-# (Forum-Thread 304865) — das ist plattformseitig, nicht unsere Config.
-# Steam-API an + klassisches UDP (14.12., Epic-dokumentiert):
-# 1) [/Script/OnlineSubsystemSteam] bUseSteamNetworking=False verhindert, dass
-#    das SteamSockets-SocketSubsystem zum Default wird — ohne das bricht es den
-#    UDP-Bind (setsockopt SO_BROADCAST failed -> Failed to listen).
-# 2) NetDriverDefinitions auf IpNetDriver (SteamCore-Doku-Muster, !ClearArray).
-ini_upsert "${CFG}/Engine.ini" OnlineSubsystemSteam bEnabled true
-ini_upsert "${CFG}/Engine.ini" OnlineSubsystemSteam bUseSteamNetworking false
-# NetDriverDefinitions: IpNetDriver erzwingen (Epic/SteamCore-Muster, idempotent)
-python3 - "${CFG}/Engine.ini" <<'PYX'
+# Steam OSS on (2026-12-14, phase 5): without this line the engine does not create
+# a Steam instance (log: only NULL+Fls, "SteamSockets: Disabled due to no Steam OSS
+# running"), and the Fls autologin/RegisterServer fails. UE-Steam gets
+# its ticket from the SDK (steamclient.so under ~/.steam/sdk64). Since the
+# 2026-12-10 backend patch, Funcom no longer lists native Linux dedis anyway
+# (forum thread 304865) — that is platform-side, not our config.
+# --- Server list / A2S resolver (final state, 2026-12-21) ---
+# Proven today with four A/B boots: as soon as the Steamworks "Game Server API"
+# initializes inside this container (steamclient.so chain, added 12/14), the
+# engine's SourceServerQueries (A2S, UDP 27015 and 27016 alike) fails to bind
+# ("FUdpSocketBuilder ... Error code 20", then "It will be disabled") and the
+# server disappears from the Steam browser. Without that init (November state,
+# proven by boots 2026-12-21 10:51 and 11:58) the responder binds fine and the
+# server is listed. Funcom fixed its own FLS list bug server-side on 12/19
+# (forum thread 304758), so the Steam-OSS chain is no longer needed here.
+# DO NOT re-enable an OnlineSubsystemSteam init in this script: keep Steamworks
+# OUT of the engine's socket path; the A2S responder keeps its own QUERY_PORT
+# (27016 default) so it can never collide with the Steamworks query port 27015.
+# This strip is idempotent: it removes the persisted IpNetDriver-forcing lines
+# the 12/14-era boots wrote into Engine.ini, so old installations heal.
+python3 - "${CFG}/Engine.ini" <<'PYY'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1])
 lines = p.read_text(errors="replace").splitlines()
 lines = [l for l in lines if not l.strip().startswith(("NetDriverDefinitions", "!NetDriverDefinitions", "+NetDriverDefinitions"))]
-mark = "!NetDriverDefinitions=ClearArray"
-defs = "+NetDriverDefinitions=(DefName=\"GameNetDriver\",DriverClassName=\"/Script/OnlineSubsystemUtils.IpNetDriver\",DriverClassNameFallback=\"/Script/OnlineSubsystemUtils.IpNetDriver\")"
-if mark not in lines:
-    lines += ["[/Script/Engine.GameEngine]", mark, defs]
 p.write_text("\n".join(lines) + "\n")
-PYX
+PYY
 [ -n "${CONAN_SERVER_NAME:-}" ]     && ini_upsert "${CFG}/Engine.ini" OnlineSubsystem ServerName "${CONAN_SERVER_NAME}"
 [ -n "${CONAN_SERVER_PASSWORD:-}" ] && ini_upsert "${CFG}/Engine.ini" OnlineSubsystem ServerPassword "${CONAN_SERVER_PASSWORD}"
-# Doppelt abgesichert: Funcom-Doku nennt ServerPassword unter Engine.ini
-# [OnlineSubsystem], LinuxGSM/Pterodactyl-Egg pflegen ihn in ServerSettings.ini
-# [ServerSettings] — wenn eine Quelle veraltet ist, greift die andere.
+# Double-safed: Funcom docs name ServerPassword under Engine.ini
+# [OnlineSubsystem], while LinuxGSM/Pterodactyl eggs keep it in ServerSettings.ini
+# [ServerSettings] — if one source is outdated, the other one applies.
 [ -n "${CONAN_SERVER_PASSWORD:-}" ] && ini_upsert "${CFG}/ServerSettings.ini" ServerSettings ServerPassword "${CONAN_SERVER_PASSWORD}"
 [ -n "${CONAN_ADMIN_PASSWORD:-}" ]  && ini_upsert "${CFG}/ServerSettings.ini" ServerSettings AdminPassword "${CONAN_ADMIN_PASSWORD}"
 [ -n "${CONAN_MAX_PLAYERS:-}" ]     && ini_upsert "${CFG}/ServerSettings.ini" ServerSettings MaxPlayers "${CONAN_MAX_PLAYERS}"
 
-# --- User-Game-Settings-Override (18.12.) ---
-# settings-override.ini im Projektordner: [Section] + key=value-Zeilen
-# (ServerSettings-Format). Wird NACH den .env-Overrides angewendet, je Start
-# idempotent; der Server schreibt bei Shutdown eigene Änderungen zurück,
-# was das Override bewusst überschreibt.
+# --- User game settings override (2026-12-18) ---
+# settings-override.ini inside the server container (host side:
+# data/server-files/settings-override.ini, template: settings-override.example
+# in the project folder): [Section] + key=value lines
+# (ServerSettings format). Applied AFTER the .env overrides, idempotent per start;
+# the server writes its own changes back at shutdown,
+# which this override deliberately overwrites.
 SETTINGS_OVERRIDE="${SERVER_DIR}/settings-override.ini"
 if [ -f "${SETTINGS_OVERRIDE}" ]; then
     APPLIED=$(python3 - "${SETTINGS_OVERRIDE}" "${CFG}/ServerSettings.ini" <<'PY'
@@ -264,10 +272,10 @@ dst = pathlib.Path(sys.argv[2])
 lines = dst.read_text(errors="replace").splitlines() if dst.exists() else []
 section = None; pairs = []
 for ln in src:
-    m = re.match(r"^\\[(.+)\\]", ln)
+    m = re.match(r"^\[(.+)\]", ln)
     if m:
         section = m.group(1); continue
-    m = re.match(r"^\\s*([^;#\\[\\]][^=]*)\\s*=\\s*(.*)$", ln)
+    m = re.match(r"^\s*([^;#\[\]][^=]*)\s*=\s*(.*)$", ln)
     if m and section:
         pairs.append((section, m.group(1).strip(), m.group(2).strip()))
 for sec, key, val in pairs:
@@ -279,7 +287,7 @@ for sec, key, val in pairs:
     in_sec, done = False, False
     out = []
     for l in lines:
-        m = re.match(r"^\\[(.+)\\]$", l.strip())
+        m = re.match(r"^\[(.+)\]$", l.strip())
         if m:
             if in_sec and not done:
                 out.append(f"{key}={val}"); done = True
@@ -300,10 +308,19 @@ PY
 fi
 
 if [ "${CONAN_RCON_ENABLED:-false}" = "true" ]; then
+    # Fail-fast (review 12/2026): RCON without a password used to stay enabled
+    # with the port open to the outside. From here: an error instead of an open door.
+    # Actually close the fail-fast gap (review 12/2026 MED-1): a persisted
+    # Game.ini could hold RconEnabled=1 + an old password — off means off.
+    if [ -z "${CONAN_RCON_PASSWORD:-}" ]; then
+        rt_log "FEHLER: CONAN_RCON_ENABLED=true, aber CONAN_RCON_PASSWORD leer - RCON wird NICHT aktiviert (RconEnabled=0). Passwort in .env setzen und neu starten."
+        ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 0
+        exit 1
+    fi
     ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 1
-    [ -n "${CONAN_RCON_PASSWORD:-}" ] && ini_upsert "${CFG}/Game.ini" RconPlugin RconPassword "${CONAN_RCON_PASSWORD}"
-    [ -n "${RCON_PORT:-}" ] && ini_upsert "${CFG}/Game.ini" RconPlugin RconPort "${RCON_PORT}"
-    rt_log "RCON aktiviert (Port ${RCON_PORT:-25575})."
+    ini_upsert "${CFG}/Game.ini" RconPlugin RconPassword "${CONAN_RCON_PASSWORD}"
+    ini_upsert "${CFG}/Game.ini" RconPlugin RconPort "${RCON_PORT:-25575}"
+    rt_log "RCON aktiviert (Port ${RCON_PORT:-25575}, nur localhost-Publish via compose)."
 else
     ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 0
 fi
@@ -311,28 +328,71 @@ fi
 
 rt_log "INI-Config gesetzt (Saves: ${SERVER_DIR}/ConanSandbox/Saved)."
 
-# --- Start (nativ; x86_64 via Rosetta) ---
-# V4-Befund (Verifikation): der Server erwartet für den sauberen Shutdown
-# SIGINT (Teriyakidactyl: APP_STOP_SIGNAL="INT") — game_0.db (SQLite) braucht
-# ihn, sonst Korruptionsrisiko (Quälgeist-Flag). Docker stop schickt SIGTERM
-# an start.sh (PID 1) → wir leiten SIGINT an die Server-Prozessgruppe weiter.
+# --- Start (native; x86_64 via Rosetta) ---
+# V4 finding: the server expects SIGINT for a clean shutdown
+# (APP_STOP_SIGNAL="INT") - game_0.db (SQLite) needs it, otherwise
+# there is a corruption risk. docker stop sends SIGTERM to start.sh (PID 1).
+# Review 12/2026: ${!} behind a pipe is the tee PID, not the one of the
+# server. New: server in its own session (setsid), logging via FIFO;
+# the SIGINT goes to the real server process group, not to tee.
 rt_log "Starte ${EXEC_PATH} (args: -server -port/-queryport + ${CONAN_SERVER_ARGS:--log})..."
 set +e
-"${EXEC_PATH}" "${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}" -server -port="${GAME_PORT:-7777}" -queryport="${QUERY_PORT:-27015}" ${CONAN_SERVER_ARGS:--log} 2>&1 | tee -a "${RUNTIME_LOG}" &
-JOB_PID=${!}
-SERVER_PGID="$(ps -o pgid= -p "${JOB_PID}" 2>/dev/null | tr -d ' ' || true)"
+LOG_FIFO_DIR="$(mktemp -d "/tmp/conan-log.XXXXXX")"
+chmod 700 "${LOG_FIFO_DIR}"
+LOG_FIFO="${LOG_FIFO_DIR}/log.fifo"
+mkfifo -m 600 "${LOG_FIFO}"
+tee -a "${RUNTIME_LOG}" < "${LOG_FIFO}" &
+TEE_PID=$!
+# setsid is always present in the Debian image; without its own process group
+# clean signal forwarding would not be guaranteed (review 12/2026 MED-3).
+command -v setsid >/dev/null 2>&1 || { rt_log "FEHLER: setsid fehlt - kein sicheres Signal-Handling moeglich."; exit 1; }
+setsid "${EXEC_PATH}" "${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}" -server -port="${GAME_PORT:-7777}" -queryport="${QUERY_PORT:-27015}" ${CONAN_SERVER_ARGS:--log} > "${LOG_FIFO}" 2>&1 &
+SERVER_PID=$!
+
+server_group_up() { kill -0 "-${SERVER_PID}" 2>/dev/null || kill -0 "${SERVER_PID}" 2>/dev/null; }
+
+# stop_grace_period: 180s in docker-compose.yml - we wait up to ~170s,
+# then force the stop ourselves before Docker sends SIGKILL.
 graceful_shutdown() {
-    rt_log "Stop-Signal empfangen - graceful Shutdown (SIGINT an Server-Prozessgruppe ${SERVER_PGID:-?})..."
-    if [ -n "${SERVER_PGID:-}" ]; then
-        kill -INT "-${SERVER_PGID}" 2>/dev/null || kill -INT "${JOB_PID}" 2>/dev/null || true
-    else
-        kill -INT "${JOB_PID}" 2>/dev/null || true
+    rt_log "Stop-Signal empfangen - graceful Shutdown (SIGINT an Server-Prozessgruppe ${SERVER_PID})..."
+    kill -INT "-${SERVER_PID}" 2>/dev/null || kill -INT "${SERVER_PID}" 2>/dev/null || true
+    local i
+    for i in $(seq 1 170); do
+        server_group_up || break
+        sleep 1
+    done
+    if server_group_up; then
+        rt_log "Server reagiert nicht mehr - forciere Beende (KILL)."
+        kill -KILL "-${SERVER_PID}" 2>/dev/null || kill -KILL "${SERVER_PID}" 2>/dev/null || true
     fi
+    wait "${SERVER_PID}" 2>/dev/null || true
+    EXIT_CODE=$?
 }
 trap graceful_shutdown TERM INT
-wait "${JOB_PID}" 2>/dev/null
-EXIT_CODE=$?
+
+wait "${SERVER_PID}" 2>/dev/null
+MAIN_EXIT=$?
+# If the stop signal arrived during the wait, the trap has saved the real exit
+# code of the server in EXIT_CODE (review finding). The leader can end earlier
+# than the group with the ConanSandboxServer.sh wrapper (without exec) —
+# which is why we additionally wait for the whole group.
+EXIT_CODE="${EXIT_CODE:-${MAIN_EXIT}}"
+# Max. 180s after the grace period so an orphaned child does not hang the
+# container forever
+for i in $(seq 1 180); do
+    server_group_up || break
+    sleep 1
+done
 trap - TERM INT
+# tee gets EOF as soon as the server (last writer) is gone; briefly
+# drain so the last log lines get flushed (review finding).
+for i in $(seq 1 10); do
+    kill -0 "${TEE_PID}" 2>/dev/null || break
+    sleep 0.2
+done
+kill "${TEE_PID}" 2>/dev/null || true
+wait "${TEE_PID}" 2>/dev/null || true
+rm -rf "${LOG_FIFO_DIR}"
 set -e
 rt_log "Server beendet (Exit ${EXIT_CODE})."
 exit "${EXIT_CODE}"

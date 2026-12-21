@@ -1,5 +1,8 @@
-# Conan Exiles Dedicated Server — nativer Linux-Server (Enhanced/UE5) auf Apple Silicon
-# Framework-Projekt: Steuerung läuft über ./run.sh in diesem Ordner.
+# Conan Exiles Dedicated Server — native Linux server (Enhanced/UE5) on Apple Silicon
+# Author:  Waldhüter (github.com/black-waldhueter)
+# Project: conan-exiles-docker-mac-public
+# License: see LICENSE
+# Framework project: all control runs via ./run.sh in this folder.
 services:
   gameserver:
     build:
@@ -13,14 +16,14 @@ services:
       - .env
     environment:
       TZ: ${TZ:-Europe/Berlin}
-      # Kein Wine — der Enhanced-Server ist nativ x86_64-Linux (Rosetta-Emu)
+      # No Wine — the Enhanced server is native x86_64 Linux (Rosetta emulation)
     volumes:
-      # Spiel-Installation + Saved/Config + Saves (DepotDownloader schreibt beim Start)
+      # Game installation + Saved/Config + saves (DepotDownloader writes at start)
       - ./data/server-files:/mnt/conan/server
-      # start.sh direkt mounten: Fixes greifen nach 'up' OHNE Rebuild
-      # Spieldaten (Saved) im Dedicated-Server-Ordner (Konvention: Spielname_Servername)
-      # create_host_path: false = FEHLENDEN Ordner NICHT still anlegen (Lehre 23.11:
-      # sonst leere Welt unter falschem Pfad = scheinbarer Spielstand-Verlust)
+      # Mount start.sh directly: fixes take effect after 'up' WITHOUT rebuild
+      # Game data (Saved) inside the dedicated server folder (convention: GameName_ServerName)
+      # create_host_path: false = do NOT silently create a MISSING folder (otherwise:
+      # empty world under the wrong path = apparent save-game loss)
       - type: bind
         source: ${SAVES_DIR}
         target: /mnt/conan/server/ConanSandbox/Saved
@@ -28,16 +31,21 @@ services:
           create_host_path: false
       - ./scripts/start.sh:/opt/bin/start.sh:ro
     ports:
-      # Game-Port UDP (7777) + fester Pinger-Port 7778 = Gameport+1 (nicht konfigurierbar,
-      # Host-Seite daher fix — bei geändertem GAME_PORT beide Zeilen angleichen)
+      # Game port UDP (7777) + fixed pinger port 7778 = gameport+1 (not configurable;
+      # host side is therefore fixed — when changing GAME_PORT, adjust both lines)
       - "${GAME_PORT:-7777}:${GAME_PORT:-7777}/udp"
       - "7778:7778/udp"
-      # Steam-Query/Serverliste UDP
-      - "${QUERY_PORT:-27015}:27015/udp"
-      # RCON TCP (nur offen, wenn Game.ini [RconPlugin] RconEnabled=1)
-      - "${RCON_PORT:-25575}:25575/tcp"
-      # Hinweis: TCP-7777 (Mod-Download nur für EGS-Clients) ist bewusst NICHT gemappt
-      # (Steam-Clients; EGS-Clients könnten TCP 7777 zusätzlich brauchen).
+      # Steam query/server list UDP (2026-12-21: Steamworks occupies 27015
+      # internally as soon as its Game Server API initializes - the UE A2S
+      # responder therefore owns its own port; QUERY_PORT drives both sides)
+      - "${QUERY_PORT:-27016}:${QUERY_PORT:-27016}/udp"
+      # RCON TCP (only active if Game.ini [RconPlugin] RconEnabled=1 AND
+      # a password is set - start.sh aborts with an error otherwise).
+      # Review 12/2026: bind the port to localhost only - no external
+      # RCON access without deliberately changing this mapping.
+      - "127.0.0.1:${RCON_PORT:-25575}:${RCON_PORT:-25575}/tcp"
+      # Note: TCP-7777 (mod download for EGS clients only) is deliberately NOT mapped
+      # (Steam clients; EGS clients might additionally need TCP 7777).
     deploy:
       resources:
         limits:
@@ -49,6 +57,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    # game_0.db (SQLite) braucht einen sauberen Shutdown — start.sh leitet SIGINT weiter;
-    # 180s (Quälgeist: SIGKILL nicht exakt auf der 120s-Grenze eines sauberen Shutdowns)
+    # game_0.db (SQLite) needs a clean shutdown — start.sh forwards SIGINT;
+    # 180s (SIGKILL must not land exactly on the 120s boundary of a clean shutdown)
     stop_grace_period: 180s

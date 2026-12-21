@@ -1,18 +1,18 @@
 ; =============================================================================
-; User-Game-Settings Override — Conan Exiles Enhanced
+; User game settings override — Conan Exiles Enhanced
 ; =============================================================================
-; Kopiere diese Datei als  settings-override.ini  in den Projektordner und
-; trage deine Werte ein. Anwendung: je Server-Start automatisch in
+; Copy this file as  settings-override.ini  into the project folder and
+; enter your values. Applied automatically on every server start into
 ; data/server-files/ConanSandbox/Saved/Config/LinuxServer/ServerSettings.ini
-; (überschreibt den Rückshreib-Wert des Servers bei jedem Start).
+; (overwrites the server's write-back value on every start).
 ;
-; Der sicherste Weg an die exakten Schlüsselnamen:
-; 1) Server einmal starten lassen, dann die ERZEUGTE
-;    ServerSettings.ini (in data/server-files/.../LinuxServer/) öffnen —
-;    darin stehen ALLE gültigen Schlüssel mit den aktuellen Werten.
-; 2) Die gewünschten Zeilen hier kopieren und anpassen.
+; The safest way to get the exact key names:
+; 1) Let the server start once, then open the GENERATED
+;    ServerSettings.ini (in data/server-files/.../LinuxServer/) —
+;    it contains ALL valid keys with their current values.
+; 2) Copy the desired lines here and adjust them.
 ;
-; Häufig genutzte Schlüssel (Namen exakt wie in der erzeugten INI prüfen):
+; Frequently used keys (verify names exactly as in the generated INI):
 ;   [ServerSettings]
 ;   HarvestAmountMultiplier=1.0
 ;   HarvestTimeMultiplier=1.0
