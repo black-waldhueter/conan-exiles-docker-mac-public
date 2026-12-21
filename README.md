@@ -52,7 +52,7 @@ First start downloads the server payload (~2 GB) into `./data/server-files`.
 |---|---|---|
 | 7777/udp | Game | `GAME_PORT` |
 | 7778/udp | Pinger (game port + 1, host mapping fixed) | — |
-| 27015/udp | Steam query / legacy server list | `QUERY_PORT` |
+| 27016/udp | Steam query / server list (27015 is reserved for Steamworks itself) | `QUERY_PORT` |
 | 25575/tcp | RCON (off by default, `CONAN_RCON_ENABLED=true`) | `RCON_PORT` |
 
 TCP 7777 (EGS-client mod download) is intentionally not mapped.

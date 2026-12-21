@@ -29,7 +29,7 @@ Click the Apple logo → "About This Mac" → "Chip" should say **Apple M1/M2/M3
 
 **3. Which "port" is what?**
 Your server talks on port numbers (like apartment doors). You don't need to change any
-of them — this guide sets everything up with the defaults (7777, 7778, 27015). Just know
+of them — this guide sets everything up with the defaults (7777, 7778, 27016). Just know
 these numbers for later, when friends want to connect.
 
 ## Step 1 — Install Docker Desktop (5 minutes)

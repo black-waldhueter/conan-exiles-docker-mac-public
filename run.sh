@@ -900,6 +900,7 @@ cmd_schedule() {
     # untouched - no bootout/no rm against /Library/LaunchDaemons outside our own.
     local LEGACY_E
     LEGACY_E="$(printf '%s' "${LEGACY_PATTERNS}" | tr ',' '|')"
+    if [ -z "${LEGACY_E}" ]; then LEGACY_E="~~~never-match~~~"; fi
     log "Raeume alte toten Jobs auf (Muster: ${LEGACY_E})..."
 
     for SYSTEM_PLIST in /Library/LaunchDaemons/*.plist; do

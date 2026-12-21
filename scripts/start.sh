@@ -219,7 +219,7 @@ ini_seed_if_missing "${CFG}/ServerSettings.ini" /opt/game/templates/ServerSettin
 ini_seed_if_missing "${CFG}/Game.ini"           /opt/game/templates/Game.ini
 
 ini_upsert "${CFG}/Engine.ini" URL Port "${GAME_PORT:-7777}"
-ini_upsert "${CFG}/Engine.ini" OnlineSubsystemNull GameServerQueryPort "${QUERY_PORT:-27015}"
+ini_upsert "${CFG}/Engine.ini" OnlineSubsystemNull GameServerQueryPort "${QUERY_PORT:-27016}"
 # Steam OSS on (2026-12-14, phase 5): without this line the engine does not create
 # a Steam instance (log: only NULL+Fls, "SteamSockets: Disabled due to no Steam OSS
 # running"), and the Fls autologin/RegisterServer fails. UE-Steam gets
@@ -235,9 +235,12 @@ ini_upsert "${CFG}/Engine.ini" OnlineSubsystemNull GameServerQueryPort "${QUERY_
 # proven by boots 2026-12-21 10:51 and 11:58) the responder binds fine and the
 # server is listed. Funcom fixed its own FLS list bug server-side on 12/19
 # (forum thread 304758), so the Steam-OSS chain is no longer needed here.
-# DO NOT re-enable an OnlineSubsystemSteam init in this script: keep Steamworks
-# OUT of the engine's socket path; the A2S responder keeps its own QUERY_PORT
-# (27016 default) so it can never collide with the Steamworks query port 27015.
+# Note: the Steamworks SDK files (steamclient.so/steam_appid.txt) stay linked
+# for identity purposes; what stays OUT of the engine's socket path is the
+# OnlineSubsystemSteam init (no [OnlineSubsystemSteam] instance is created).
+# DO NOT re-enable an OnlineSubsystemSteam init here; the A2S responder keeps
+# its own QUERY_PORT (27016 default) so it can never collide with the
+# Steamworks query port 27015.
 # This strip is idempotent: it removes the persisted IpNetDriver-forcing lines
 # the 12/14-era boots wrote into Engine.ini, so old installations heal.
 python3 - "${CFG}/Engine.ini" <<'PYY'
@@ -313,9 +316,8 @@ if [ "${CONAN_RCON_ENABLED:-false}" = "true" ]; then
     # Actually close the fail-fast gap (review 12/2026 MED-1): a persisted
     # Game.ini could hold RconEnabled=1 + an old password — off means off.
     if [ -z "${CONAN_RCON_PASSWORD:-}" ]; then
-        rt_log "FEHLER: CONAN_RCON_ENABLED=true, aber CONAN_RCON_PASSWORD leer - RCON wird NICHT aktiviert (RconEnabled=0). Passwort in .env setzen und neu starten."
+        rt_log "FEHLER: CONAN_RCON_ENABLED=true, aber CONAN_RCON_PASSWORD leer - schalte RCON ab (RconEnabled=0) statt den Container abzubrechen (ein Exit hier wuerde mit restart: unless-stopped einen Restart-Loop erzeugen)."
         ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 0
-        exit 1
     fi
     ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 1
     ini_upsert "${CFG}/Game.ini" RconPlugin RconPassword "${CONAN_RCON_PASSWORD}"
@@ -346,7 +348,7 @@ TEE_PID=$!
 # setsid is always present in the Debian image; without its own process group
 # clean signal forwarding would not be guaranteed (review 12/2026 MED-3).
 command -v setsid >/dev/null 2>&1 || { rt_log "FEHLER: setsid fehlt - kein sicheres Signal-Handling moeglich."; exit 1; }
-setsid "${EXEC_PATH}" "${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}" -server -port="${GAME_PORT:-7777}" -queryport="${QUERY_PORT:-27015}" ${CONAN_SERVER_ARGS:--log} > "${LOG_FIFO}" 2>&1 &
+setsid "${EXEC_PATH}" "${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}" -server -port="${GAME_PORT:-7777}" -queryport="${QUERY_PORT:-27016}" ${CONAN_SERVER_ARGS:--log} > "${LOG_FIFO}" 2>&1 &
 SERVER_PID=$!
 
 server_group_up() { kill -0 "-${SERVER_PID}" 2>/dev/null || kill -0 "${SERVER_PID}" 2>/dev/null; }

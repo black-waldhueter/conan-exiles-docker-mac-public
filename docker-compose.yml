@@ -39,8 +39,9 @@ services:
       # internally as soon as its Game Server API initializes - the UE A2S
       # responder therefore owns its own port; QUERY_PORT drives both sides)
       - "${QUERY_PORT:-27016}:${QUERY_PORT:-27016}/udp"
-      # RCON TCP (only active if Game.ini [RconPlugin] RconEnabled=1 AND
-      # a password is set - start.sh aborts with an error otherwise).
+      # RCON TCP (only active if Game.ini [RconPlugin] RconEnabled=1 AND a
+      # password is set; with an empty password start.sh disables RCON
+      # (RconEnabled=0) and logs an error, the container keeps running).
       # Review 12/2026: bind the port to localhost only - no external
       # RCON access without deliberately changing this mapping.
       - "127.0.0.1:${RCON_PORT:-25575}:${RCON_PORT:-25575}/tcp"

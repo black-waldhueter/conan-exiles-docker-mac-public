@@ -54,7 +54,7 @@ RUN chmod +x /opt/bin/start.sh
 USER steam
 WORKDIR /home/steam/server
 
-EXPOSE 7777/udp 7778/udp 27015/udp 25575/tcp
+EXPOSE 7777/udp 7778/udp 27016/udp 27015/udp 25575/tcp
 
 # HEALTHCHECK: the server process must be visible (start incl. depot download
 # ~4.3 GB + -validate hashing takes time under emulation — hence a 12m start period)
