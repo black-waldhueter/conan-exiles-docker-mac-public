@@ -27,15 +27,24 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # .NET 8 runtime (DepotDownloader linux-x64) — proven chain from the Enshrouded stack
+# The installer script itself is pinned by its own sha256 (fetched from
+# dot.net/v1/dotnet-install.sh on 2026-12-21; recompute with
+# `curl -fsSL https://dot.net/v1/dotnet-install.sh | shasum -a 256` when
+# the install channel is changed).
 RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+ && echo "082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e  /tmp/dotnet-install.sh" | sha256sum -c - \
  && chmod +x /tmp/dotnet-install.sh \
  && /tmp/dotnet-install.sh --channel 8.0 --runtime dotnet --install-dir /usr/share/dotnet \
  && ln -sf /usr/share/dotnet/dotnet /usr/bin/dotnet \
  && rm -f /tmp/dotnet-install.sh
 
 # DepotDownloader (linux/amd64 — runs under the amd64 emulation)
+# Archive sha256 pinned 2026-12-21, computed from the GitHub release asset
+# (GitHub ships no checksum files for these assets). Recompute and update
+# both lines together when DEPOT_DOWNLOADER_VERSION is bumped.
 ARG DEPOT_DOWNLOADER_VERSION=3.4.0
 RUN curl -fsSL "https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_${DEPOT_DOWNLOADER_VERSION}/DepotDownloader-linux-x64.zip" -o /tmp/dd.zip \
+ && echo "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  /tmp/dd.zip" | sha256sum -c - \
  && mkdir -p /depotdownloader \
  && unzip /tmp/dd.zip -d /depotdownloader \
  && chmod +x /depotdownloader/DepotDownloader \
@@ -54,7 +63,7 @@ RUN chmod +x /opt/bin/start.sh
 USER steam
 WORKDIR /home/steam/server
 
-EXPOSE 7777/udp 7778/udp 27016/udp 27015/udp 25575/tcp
+EXPOSE 7777/udp 7778/udp 27016/udp 25575/tcp
 
 # HEALTHCHECK: the server process must be visible (start incl. depot download
 # ~4.3 GB + -validate hashing takes time under emulation — hence a 12m start period)

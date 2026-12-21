@@ -6,9 +6,14 @@
 # Game profile: game.conf  |  container/operation: .env
 # Create a new game project: ./new-game.sh  (in the framework folder)
 # Author: Waldhüter
+# License: MIT (see LICENSE)
 # =============================================================================
 
 set -euo pipefail
+
+# Restrictive default umask: generated .env, backups and logs stay private
+# (dirs 700, files 600) - nothing world-readable in a multi-user home.
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.yml"
@@ -85,6 +90,16 @@ read_env_var() {
 # VALUE must be escaped, otherwise the sed replacement breaks.
 write_env_var() {
     local KEY="$1" VALUE="$2" ESCAPED
+    # Injection guard: a line break in the value would smuggle extra entries
+    # into .env (docker-compose env_file reads them as separate variables).
+    if [[ "${VALUE}" == *$'\n'* ]] || [[ "${VALUE}" == *$'\r'* ]]; then
+        error "Value for ${KEY} contains a line break - rejected."
+    fi
+    # Only plain uppercase key names: anything else could inject lines or
+    # break the sed replace pattern below.
+    if ! [[ "${KEY}" =~ ^[A-Z0-9_]+$ ]]; then
+        error "Invalid variable name: ${KEY} (allowed: A-Z, 0-9, underscore)."
+    fi
     ESCAPED="$(printf '%s' "${VALUE}" | sed -e 's/[\\&|]/\\&/g')"
     if grep -qE "^${KEY}=" "${ENV_FILE}" 2>/dev/null; then
         sed -i '' "s|^${KEY}=.*|${KEY}=\"${ESCAPED}\"|" "${ENV_FILE}"
@@ -134,28 +149,58 @@ wait_for_docker() {
 
 # Lock against parallel runs (manual + scheduled)
 acquire_lock() {
-    local NOW MTIME AGE OWNER
+    # Refused: a live, signallable owner (numeric PID) - ALWAYS, regardless
+    # of the lock age (an hours-old run is still RUNNING; a takeover would
+    # parallelize two runs). Takeover: a provably dead numeric owner, or a
+    # missing/unreadable/non-numeric PID file whose lock is older than
+    # LOCK_MAX_AGE (a fresh lock without a readable PID could be another
+    # starter mid-write; the retry rounds below close the mkdir race).
+    local NOW MTIME AGE OWNER TRIES=0 OWNER_NUMERIC=0
     NOW="$(date +%s)"
 
-    if mkdir "${LOCK_DIR}" 2>/dev/null; then
-        printf '%s\n' "$$" > "${LOCK_DIR}/pid"
-        trap 'rm -rf -- "${LOCK_DIR}" 2>/dev/null || true' EXIT INT TERM
-        return 0
-    fi
+    while :; do
+        if mkdir "${LOCK_DIR}" 2>/dev/null; then
+            printf '%s\n' "$$" > "${LOCK_DIR}/pid"
+            trap 'rm -rf -- "${LOCK_DIR}" 2>/dev/null || true' EXIT INT TERM
+            return 0
+        fi
 
-    MTIME="$(stat -f %m "${LOCK_DIR}" 2>/dev/null || printf '0')"
-    AGE=$((NOW - MTIME))
-    OWNER="$(cat "${LOCK_DIR}/pid" 2>/dev/null || printf 'unbekannt')"
+        MTIME="$(stat -f %m "${LOCK_DIR}" 2>/dev/null || printf '0')"
+        AGE=$((NOW - MTIME))
+        OWNER="$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)"
 
-    if (( AGE > LOCK_MAX_AGE )); then
-        warn "Verwaistes Lock (${AGE}s alt, PID ${OWNER}) wird entfernt."
-        rm -rf -- "${LOCK_DIR}"
-        mkdir "${LOCK_DIR}" || error "Lock konnte nicht übernommen werden."
-        printf '%s\n' "$$" > "${LOCK_DIR}/pid"
-        trap 'rm -rf -- "${LOCK_DIR}" 2>/dev/null || true' EXIT INT TERM
-    else
-        error "Ein anderer Lauf ist aktiv (PID ${OWNER}, Lock-Alter ${AGE}s)."
-    fi
+        # Active lock: live, signallable owner - always refused (age-agnostic)
+        case "${OWNER}" in
+            ''|*[!0-9]*) OWNER_NUMERIC=0 ;;
+            *)           OWNER_NUMERIC=1 ;;
+        esac
+        if [ "${OWNER_NUMERIC}" -eq 1 ] && kill -0 "${OWNER}" 2>/dev/null; then
+            error "Ein anderer Lauf ist aktiv (PID ${OWNER}, Lock-Alter ${AGE}s)."
+        fi
+
+        # Takeover only when SAFE: dead numeric owner, or unknown owner
+        # (no/unreadable/non-numeric PID) on a lock OLDER than LOCK_MAX_AGE.
+        # Unknown owner on a FRESH lock: wait - it could be another starter
+        # mid-write (its PID then appears and the check above refuses).
+        if [ "${OWNER_NUMERIC}" -eq 0 ] && (( AGE <= LOCK_MAX_AGE )); then
+            TRIES=$((TRIES + 1))
+            if (( TRIES >= 3 )); then
+                error "Lock ohne lesbar/gültige PID und zu frisch (${AGE}s, Grenze ${LOCK_MAX_AGE}s) - falls nichts läuft: ${LOCK_DIR} manuell löschen."
+            fi
+            warn "Lock ohne lesbar/gültige PID (Alter ${AGE}s) - Warteversuch ${TRIES}/3..."
+            sleep 0.5
+            continue
+        fi
+
+        # Stale lock: provably dead owner or past LOCK_MAX_AGE.
+        TRIES=$((TRIES + 1))
+        if (( TRIES >= 3 )); then
+            error "Lock konnte nicht übernommen werden (${TRIES} Versuche, PID ${OWNER:-unbekannt})."
+        fi
+        warn "Stale Lock (PID ${OWNER:-unbekannt}, Alter ${AGE}s) - Übernahme Versuch ${TRIES}/3..."
+        rm -rf -- "${LOCK_DIR}" 2>/dev/null || true
+        sleep 0.5
+    done
 }
 
 # Check required variables from .env (list in game.conf: REQUIRED_ENV, comma-separated)
@@ -168,6 +213,31 @@ validate_required_env() {
 ${GAME_NAME} braucht diesen Wert - siehe README/Setup-Hinweise."
         fi
     done
+}
+
+# Verify a freshly written backup before trusting it: readable tar.gz and
+# larger than an empty placeholder (> 100 bytes). On failure the broken
+# archive is removed, so no half-written file is ever kept.
+verify_backup_archive() {
+    local DEST="$1" SIZE
+    tar -tzf "${DEST}" >/dev/null 2>&1 || {
+        warn "Backup-Archiv unlesbar - wird entfernt: ${DEST}"
+        rm -f "${DEST}"
+        return 1
+    }
+    SIZE="$(stat -f %z "${DEST}" 2>/dev/null || printf '0')"
+    [ "${SIZE}" -gt 100 ] || {
+        warn "Backup-Archiv verdächtig klein (${SIZE} Bytes) - wird entfernt: ${DEST}"
+        rm -f "${DEST}"
+        return 1
+    }
+    # An empty archive (no entries) is useless as a restore source - reject it
+    if ! tar -tzf "${DEST}" 2>/dev/null | grep -q .; then
+        warn "Backup-Archiv enthält keine Einträge - wird entfernt: ${DEST}"
+        rm -f "${DEST}"
+        return 1
+    fi
+    return 0
 }
 
 # Back up saves as tar.gz - via a Docker container (launchd-safe):
@@ -190,44 +260,69 @@ backup_saves_targz() {
 
     mkdir -p "$(dirname "${DEST}")"
 
+    # Conan: the SQLite DB (game_0.db / game.db) lives inside the saves dir.
+    # A tar while the server runs may capture an inconsistent snapshot.
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -Fxq "${CONTAINER_NAME}"; then
+        if [ -f "${SRC}/game_0.db" ] || [ -f "${SRC}/game.db" ]; then
+            warn "Conan: game.db wird live gesichert (Server läuft) - Snapshot ggf. inkonsistent."
+        fi
+    fi
+
     if docker images -q "${IMAGE}" 2>/dev/null | grep -q .; then
         # --entrypoint tar is MANDATORY: the image has ENTRYPOINT init.sh
         if docker run --rm --entrypoint tar \
             -v "${SRC}:/src:ro" \
             -v "$(cd "$(dirname "${DEST}")" && pwd):/dst" \
             "${IMAGE}" \
-            -czf "/dst/$(basename "${DEST}")" -C /src . 2>/dev/null; then
+            -czf "/dst/$(basename "${DEST}")" -C /src . 2>/dev/null \
+            && verify_backup_archive "${DEST}"; then
             return 0
         fi
         warn "Docker-Backup fehlgeschlagen - versuche direktes tar (funktioniert nur interaktiv!)..."
     fi
 
-    tar -czf "${DEST}" -C "$(dirname "${SRC}")" "$(basename "${SRC}")" 2>/dev/null
+    if tar -czf "${DEST}" -C "$(dirname "${SRC}")" "$(basename "${SRC}")" 2>/dev/null \
+        && verify_backup_archive "${DEST}"; then
+        return 0
+    fi
+    return 1
 }
 
 # Restore saves from a tar.gz (INTERACTIVE - the terminal has the grants;
 # never use from scheduled runs!). Understands both tar formats:
 # Docker backup (./file…) and older checkpoints (saves/…)
 restore_saves_targz() {
-    local TAR_FILE="$1"
-    local SRC TMP
-    SRC="$(saves_dir_effective)"
-    # Temp folder NEXT TO SRC (not inside it): otherwise the mv loop would trip over
-    # its own temp folder
-    TMP="${SRC}.restore-tmp-$$"
+    local TAR_FILE="$1" TARGET="$2" TMP TMP_ENTRIES ENTRIES INNER PRE MV_STATUS
 
-    mkdir -p "${SRC}" "${TMP}"
-    tar -xzf "${TAR_FILE}" -C "${TMP}" 2>/dev/null || {
-        rm -rf "${TMP}"
-        error "Tar konnte nicht entpackt werden: ${TAR_FILE}"
-    }
+    # Screen the archive BEFORE touching anything: readability, a reject list
+    # for absolute and relative traversal member names (extraction is already
+    # traversal-safe on bsdtar/GNU tar, but a corrupt or hostile archive is
+    # rejected here openly instead of silently stripped), plus a reject for
+    # symlink/hardlink members (a saves backup is a plain directory tree -
+    # link members have no business in it and could point outside the
+    # extraction target).
+    tar -tzf "${TAR_FILE}" >/dev/null 2>&1 \
+        || error "Archiv beschädigt/ungültig: ${TAR_FILE}"
+    if tar -tzf "${TAR_FILE}" 2>/dev/null | grep -qE '(^|/)\.\.(/|$)|^/'; then
+        error "Archiv enthält Pfad-Traversal-Einträge - abgelehnt: ${TAR_FILE}"
+    fi
+    if tar -tvzf "${TAR_FILE}" 2>/dev/null | grep -qE '^[lh]'; then
+        error "Archiv enthält Symlink-/Hardlink-Einträge - abgelehnt: ${TAR_FILE}"
+    fi
 
-    # If the archive contains exactly ONE subfolder (old format), move its
-    # contents one level up
-    local ENTRIES INNER
-    ENTRIES=$(ls -A "${TMP}" 2>/dev/null | wc -l | tr -d ' ')
+    # Temp folder NEXT TO TARGET (not inside it): otherwise the mv loop would
+    # trip over its own temp folder
+    TMP="${TARGET}.restore-tmp-$$"
+    rm -rf "${TMP}"
+    mkdir -p "${TARGET}" "${TMP}"
+    tar -xzf "${TAR_FILE}" -C "${TMP}" 2>/dev/null \
+        || { rm -rf "${TMP}"; error "Tar konnte nicht entpackt werden: ${TAR_FILE}"; }
+
+    # If the archive contains exactly ONE subfolder (old "saves/…" format),
+    # move its contents one level up
+    ENTRIES="$(ls -A "${TMP}" 2>/dev/null | wc -l | tr -d ' ')"
     if [ "${ENTRIES}" = "1" ]; then
-        for INNER in "${TMP}"/* "${TMP}"/.*; do
+        for INNER in "${TMP}"/* "${TMP}"/.[!.]*; do
             [ -d "${INNER}" ] || continue
             case "$(basename "${INNER}")" in
                 "."|"..") continue ;;
@@ -239,27 +334,93 @@ restore_saves_targz() {
         done
     fi
 
-    # Contents (incl. dotfiles) into the saves directory
-    ( shopt -s dotglob; mv "${TMP}"/* "${SRC}/" 2>/dev/null ) || true
-    rm -rf "${TMP}"
+    # All checks passed and extraction succeeded: only NOW replace the
+    # target - rollback-safe swap. mv failure = HALF-restored world, so on
+    # failure NOTHING is cleaned up: the temp copy and the pre-restore copy
+    # stay on disk for manual recovery (paths are printed in the error).
+    PRE="${TARGET}.pre-restore-$$"
+    if [ -e "${TARGET}" ]; then
+        # rename within the same folder = atomic; on failure nothing changed
+        mv "${TARGET}" "${PRE}" \
+            || { rm -rf "${TMP}"; error "Ziel konnte nicht zur Seite gelegt werden (Rollback-Kopie gescheitert) - Ziel UNVERÄNDERT gelassen: ${TARGET}"; }
+    fi
+    mkdir -p "${TARGET}"
+    MV_STATUS=0
+    TMP_ENTRIES="$(ls -A "${TMP}" 2>/dev/null | head -n1)"
+    if [ -n "${TMP_ENTRIES}" ]; then
+        ( shopt -s dotglob; mv "${TMP}"/* "${TARGET}/" ) || MV_STATUS=1
+    fi
+    if [ "${MV_STATUS}" -ne 0 ]; then
+        error "Restore: fehlgeschlagen beim mv - ZIEL NICHT aufgeräumt (bitte manuell prüfen):
+Alte Inhalte (Rollback-Kopie): ${PRE}
+Neue Inhalte (temp, unvollständig): ${TMP}"
+    fi
+    rm -rf "${PRE}" "${TMP}"
 }
 
-# Protection against a misconfigured SAVES_DIR (purge/restore delete that path!)
+# Protection against a misconfigured SAVES_DIR (purge/restore delete that path!).
+# $2 (optional) selects the mode:
+#   "yes" (default): the path MUST exist and is canonicalized via pwd -P
+#       (symlinks resolved) BEFORE the blacklist/depth check; the canonical
+#       path is returned on stdout so the caller rm's/mv's the real target.
+#   "no": lax mode for a path that may not exist yet (setup wizard) - only
+#       the raw-input rules below, no canonicalization.
 validate_saves_dir_safety() {
-    local S="$1"
-    case "${S}" in
-        "/"|"/Users"|"/Volumes"|"/System"|"/private"|"/etc"|"/var"|"/usr"|"/bin"|"/sbin"|"/Applications"|"/tmp"|"/opt"|"/home" \
-        |"${HOME}"|"${HOME}/Documents"|"${HOME}/Desktop"|"${HOME}/Downloads"|"${HOME}/Library" \
-        |"${HOME}/Music"|"${HOME}/Pictures"|"${HOME}/Movies"|"${HOME}/Public"|"${HOME}/Applications")
+    local S="$1" MUST_EXIST="${2:-yes}" RAW REAL
+    RAW="${1%/}"
+
+    # Reject obvious garbage BEFORE anything else: empty input, line breaks,
+    # relative paths, '.'/'..' path segments anywhere.
+    if [ -z "${RAW}" ]; then
+        error "Leerer Save-Pfad (Schutz verweigert) - bitte SAVES_DIR in .env setzen."
+    fi
+    case "${RAW}" in
+        *$'\n'*|*$'\r'*|".."|"."|*"/.."*|"../*")
             error "Unsicherer Save-Pfad (Schutz verweigert): ${S}
 Bitte einen dedizierten Unterordner wählen (z. B. ~/Documents/Docker/Dedicated Server/…)."
             ;;
     esac
-    local SLASHES
-    SLASHES="$(printf '%s' "${S}" | tr -cd '/' | wc -c | tr -d ' ')"
-    if [ "${SLASHES}" -lt 4 ]; then
-        error "Save-Pfad zu flach (Schutz): ${S} - bitte einen dedizierten Unterordner wählen."
+    case "${RAW}" in
+        /*) : ;;
+        *)
+            error "Save-Pfad muss absolut sein (Schutz verweigert): ${S}"
+            ;;
+    esac
+
+    if [ "${MUST_EXIST}" = "yes" ]; then
+        REAL="$(cd "${RAW}" 2>/dev/null && pwd -P)" \
+            || error "SAVES_DIR existiert nicht (oder nicht erreichbar): ${S}"
+    else
+        REAL="${RAW}"
     fi
+
+    # Blacklist against the RAW path too (macOS symlink edge case: /tmp ->
+    # /private/tmp would canonicalize a blacklisted raw path into a form the
+    # canonical blacklist alone would miss).
+    case "${RAW}" in
+        "/"|"/Users"|"/Volumes"|"/System"|"/private"|"/etc"|"/var"|"/usr"|"/bin"|"/sbin"|"/Applications"|"/tmp"|"/opt"|"/home" \
+        |"${HOME}"|"${HOME}/Documents"|"${HOME}/Desktop"|"${HOME}/Downloads"|"${HOME}/Library" \
+        |"${HOME}/Music"|"${HOME}/Pictures"|"${HOME}/Movies"|"${HOME}/Public"|"${HOME}/Applications")
+            error "Unsicherer Save-Pfad (Schutz verweigert): ${REAL}
+Bitte einen dedizierten Unterordner wählen (z. B. ~/Documents/Docker/Dedicated Server/…)."
+            ;;
+    esac
+    case "${REAL}" in
+        "/"|"/Users"|"/Volumes"|"/System"|"/private"|"/etc"|"/var"|"/usr"|"/bin"|"/sbin"|"/Applications"|"/tmp"|"/opt"|"/home" \
+        |"${HOME}"|"${HOME}/Documents"|"${HOME}/Desktop"|"${HOME}/Downloads"|"${HOME}/Library" \
+        |"${HOME}/Music"|"${HOME}/Pictures"|"${HOME}/Movies"|"${HOME}/Public"|"${HOME}/Applications")
+            error "Unsicherer Save-Pfad (Schutz verweigert): ${REAL}
+Bitte einen dedizierten Unterordner wählen (z. B. ~/Documents/Docker/Dedicated Server/…)."
+            ;;
+    esac
+    local SLASHES
+    SLASHES="$(printf '%s' "${REAL}" | tr -cd '/' | wc -c | tr -d ' ')"
+    if [ "${SLASHES}" -lt 4 ]; then
+        error "Save-Pfad zu flach (Schutz): ${REAL} - bitte einen dedizierten Unterordner wählen."
+    fi
+
+    # Return the canonical path (strict mode) for the caller to use
+    printf '%s' "${REAL}"
 }
 
 # Prerequisites: game.conf + .env + docker compose; sets CONTAINER_NAME/IMAGE
@@ -296,6 +457,16 @@ check_prerequisites() {
     IMAGE_NAME="${IMAGE_NAME:-gameserver:latest}"
 }
 
+# Compose interpolation guard (Conan): only on the START path (cmd_up). An
+# empty SAVES_DIR is now fine for compose (docker-compose.yml carries the
+# ${SAVES_DIR:-./data/saves} fallback), but a first start still deserves a
+# clear hint instead of running with an uninitialized saves location.
+require_saves_dir_compose() {
+    if [ -z "$(read_env_var SAVES_DIR)" ] && [ ! -f "${ENV_FILE}.saves-internal" ]; then
+        error "SAVES_DIR ist leer - bitte in ${ENV_FILE} setzen (dedizierter Unterordner, z. B. '~/Documents/Docker/Dedicated Server/ConanExiles_…') oder einmalig interaktiv './run.sh setup' ausführen."
+    fi
+}
+
 # Build the Docker image
 # Cache-friendly: only rebuild changed layers (otherwise start.sh iterations
 # take minutes). --no-cache is only needed for a deliberate fresh build.
@@ -307,6 +478,7 @@ cmd_build() {
 
 # Start the server
 cmd_up() {
+    require_saves_dir_compose
     log "Starting ${GAME_NAME} server..."
 
     # First-time setup: pick the save folder (interactive only)
@@ -324,7 +496,8 @@ cmd_up() {
     log "Server wird erreichbar sein auf UDP-Port ${GAME_PORT_EFF:-7777}"
 }
 
-# Stop the server
+# Stop the server (no guard: down must also work on a broken SAVES_DIR —
+# recovery path; same for logs)
 cmd_down() {
     log "Stopping server..."
     ${DOCKER_COMPOSE} -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" down
@@ -333,6 +506,7 @@ cmd_down() {
 
 # View logs
 cmd_logs() {
+    # no guard: logs must also work on a broken SAVES_DIR (recovery path)
     ${DOCKER_COMPOSE} -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" logs -f
 }
 
@@ -341,7 +515,7 @@ cmd_setup() {
     log "=== Setup: Save-Games/Weltdaten-Ordner (${GAME_NAME}) ==="
     echo ""
 
-    local SERVER_SLUG DEFAULT_DIR SAVES_DIR SAVE_CHOICE
+    local SERVER_SLUG DEFAULT_DIR SAVES_DIR SAVE_CHOICE LAX_OUT
     SERVER_SLUG="$(sanitize_name "$(read_env_var SERVER_NAME)")"
     [ -n "${SERVER_SLUG}" ] || SERVER_SLUG="$(sanitize_name "${GAME_NAME}")"
     DEFAULT_DIR="${SAVES_DEFAULT_ROOT}/${GAME_DIRNAME}_${SERVER_SLUG}"
@@ -375,8 +549,15 @@ cmd_setup() {
     esac
 
     if [ -n "${SAVES_DIR}" ]; then
-        # Same protection as restore/purge: no system/home folder as the save path
-        validate_saves_dir_safety "${SAVES_DIR}"
+        # Same protection as restore/purge: no system/home folder as the save
+        # path (lax mode: the folder may not exist yet, it is created on
+        # request below). The lax call's canonical path is not needed here -
+        # only the VERDICT, so the stdout output is discarded. On failure the
+        # error text is re-emitted to stderr (error() writes to stdout).
+        LAX_OUT="$(validate_saves_dir_safety "${SAVES_DIR}" "no")" || {
+            printf '%s\n' "${LAX_OUT}" >&2
+            error "Ungültiger Save-Pfad (Setup abgebrochen): ${SAVES_DIR}"
+        }
         if [ ! -d "${SAVES_DIR}" ]; then
             read -r -p "Ordner existiert nicht. Anlegen? (${SAVES_DIR}) (yes/no): " MKDIR_OK
             if [ "${MKDIR_OK}" = "yes" ]; then
@@ -404,6 +585,8 @@ cmd_setup() {
     else
         write_env_var SAVES_DIR ""
         printf 'internal\n' > "${ENV_FILE}.saves-internal"
+        # Compose bind (create_host_path: false) needs this folder to exist
+        mkdir -p "${SCRIPT_DIR}/data/saves"
         log "Save-Ordner: projekt-intern (${SCRIPT_DIR}/data/saves)"
     fi
 
@@ -702,7 +885,8 @@ cmd_daily_restart() {
     validate_required_env
 
     # Save the saves before stopping (tar.gz via Docker - launchd-safe)
-    local BACKUP_TAR="${SCRIPT_DIR}/backups/pre-restart-$(date +%Y%m%d-%H%M%S)-$$.tar.gz"
+    local BACKUP_TAR
+    BACKUP_TAR="${SCRIPT_DIR}/backups/pre-restart-$(date +%Y%m%d-%H%M%S)-$$.tar.gz"
     if backup_saves_targz "${BACKUP_TAR}"; then
         log "Saves backed up to ${BACKUP_TAR}"
     else
@@ -760,8 +944,9 @@ cmd_backups() {
 
 # Restore saves from a backup - INTERACTIVE (the terminal has the grants for
 # protected save folders; never use from scheduled runs!).
-# Flow: check the file -> confirm -> stop the server -> back up current saves
-# -> target path safety check -> empty the target -> extract
+# Flow: filename + archive check -> confirm -> stop the server -> back up
+# current saves -> target path safety check on the CANONICAL path ->
+# extract into a temp folder FIRST, empty the target only after extraction.
 cmd_restore() {
     local BACKUP_DIR="${SCRIPT_DIR}/backups"
 
@@ -773,13 +958,36 @@ cmd_restore() {
         return 1
     fi
 
-    local BACKUP_FILE="${BACKUP_DIR}/$1"
+    # Filename safety: only a plain file name inside the backups folder is
+    # accepted (no path separators, no traversal segments, tar.gz suffix,
+    # no shell metacharacters).
+    local BACKUP_NAME="$1"
+    case "${BACKUP_NAME}" in
+        ""|*"/"*|*".."*)
+            error "Ungültiger Backup-Dateiname: '${BACKUP_NAME}' (nur einfacher Dateiname)."
+            ;;
+    esac
+    case "${BACKUP_NAME}" in
+        *.tar.gz) : ;;
+        *)
+            error "Backup-Datei muss auf .tar.gz enden: '${BACKUP_NAME}'"
+            ;;
+    esac
+    if ! [[ "${BACKUP_NAME}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        error "Ungültiger Backup-Dateiname: '${BACKUP_NAME}'"
+    fi
+    local BACKUP_FILE="${BACKUP_DIR}/${BACKUP_NAME}"
 
     if [ ! -f "${BACKUP_FILE}" ]; then
         error "Backup not found: ${BACKUP_FILE}"
     fi
 
-    log "Restoring from backup: $1"
+    # Archive check BEFORE stopping the server: a broken archive must not
+    # cost a full stop/start cycle.
+    tar -tzf "${BACKUP_FILE}" >/dev/null 2>&1 \
+        || error "Archiv beschädigt/ungültig: ${BACKUP_FILE}"
+
+    log "Restoring from backup: ${BACKUP_NAME}"
 
     read -r -p "This will OVERWRITE current saves. Continue? (yes/no): " CONFIRM
     if [ "${CONFIRM}" != "yes" ]; then
@@ -793,7 +1001,8 @@ cmd_restore() {
     fi
 
     # Back up the current saves (tar.gz, launchd-safe via Docker)
-    local CURRENT_BACKUP="${BACKUP_DIR}/pre-restore-$(date +%Y%m%d-%H%M%S)-$$"
+    local CURRENT_BACKUP
+    CURRENT_BACKUP="${BACKUP_DIR}/pre-restore-$(date +%Y%m%d-%H%M%S)-$$"
     if backup_saves_targz "${CURRENT_BACKUP}.tar.gz"; then
         log "Current saves backed up to ${CURRENT_BACKUP}.tar.gz"
     else
@@ -801,16 +1010,22 @@ cmd_restore() {
         return 1
     fi
 
+    # Safety check against the CANONICAL target (the path that will be rm'ed)
     local SAVES_TARGET
-    SAVES_TARGET="$(saves_dir_effective)"
-    validate_saves_dir_safety "${SAVES_TARGET}"
-    rm -rf "${SAVES_TARGET}"
-    restore_saves_targz "${BACKUP_FILE}"
+    SAVES_TARGET="$(validate_saves_dir_safety "$(saves_dir_effective)")"
+    # Extract into a temp folder FIRST; restore_saves_targz empties the target
+    # only AFTER the new content was extracted and verified.
+    restore_saves_targz "${BACKUP_FILE}" "${SAVES_TARGET}"
 
     log "Restore complete! Start server with './run.sh up'"
 }
 
 # Write a LaunchAgent plist + load it into the gui domain (no sudo)
+# XML-escape a string for embedding into a plist (paths can contain & < >)
+xml_escape() {
+    printf '%s' "$1" | sed -e 's/&/\\&amp;/g' -e 's/</\\&lt;/g' -e 's/>/\\&gt;/g'
+}
+
 install_agent_plist() {
     # INTERVAL (optional, 5th parameter): set = StartInterval mode (every N
     # seconds, e.g. hourly update check); empty = StartCalendarInterval
@@ -818,6 +1033,12 @@ install_agent_plist() {
     local LABEL="$1" SUBCOMMAND="$2" HOUR="$3" MINUTE="$4" INTERVAL="${5:-}"
     local PLIST_PATH="${HOME}/Library/LaunchAgents/${LABEL}.plist"
     local SCHEDULE_BLOCK
+    # Paths with XML-special characters (& < >) would corrupt the plist.
+    local SCRIPT_DIR_ESC HOME_ESC LOG_DIR_ESC LABEL_BASE
+    SCRIPT_DIR_ESC="$(xml_escape "${SCRIPT_DIR}")"
+    HOME_ESC="$(xml_escape "${HOME}")"
+    LOG_DIR_ESC="$(xml_escape "${LOG_DIR}")"
+    LABEL_BASE="$(basename "${LABEL}")"
 
     if [ -n "${INTERVAL}" ]; then
         SCHEDULE_BLOCK="    <key>StartInterval</key>
@@ -843,27 +1064,27 @@ install_agent_plist() {
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
-        <string>${SCRIPT_DIR}/run.sh</string>
-        <string>${SUBCOMMAND}</string>
+        <string>${SCRIPT_DIR_ESC}/run.sh</string>
+        <string>$(xml_escape "${SUBCOMMAND}")</string>
     </array>
 
     <key>WorkingDirectory</key>
-    <string>${SCRIPT_DIR}</string>
+    <string>${SCRIPT_DIR_ESC}</string>
 
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
         <string>/opt/homebrew/bin:/usr/local/bin:/Applications/Docker.app/Contents/Resources/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
         <key>HOME</key>
-        <string>${HOME}</string>
+        <string>${HOME_ESC}</string>
     </dict>
 
 ${SCHEDULE_BLOCK}
 
     <key>StandardOutPath</key>
-    <string>${LOG_DIR}/$(basename "${LABEL}").out.log</string>
+    <string>${LOG_DIR_ESC}/${LABEL_BASE}.out.log</string>
     <key>StandardErrorPath</key>
-    <string>${LOG_DIR}/$(basename "${LABEL}").err.log</string>
+    <string>${LOG_DIR_ESC}/${LABEL_BASE}.err.log</string>
 
     <key>RunAtLoad</key>
     <false/>
@@ -894,7 +1115,7 @@ cmd_schedule() {
     mkdir -p "${HOME}/Library/LaunchAgents" "${LOG_DIR}"
 
     # --- Remove old, dead jobs (zombie sweep) ---
-    # Review 12/2026: only touch our own jobs. Match only against the
+    # Only touch our own jobs. Match only against the
     # com.waldhueter.* label prefix IN THE FILE NAME + LEGACY_PATTERNS in
     # the content. Foreign plists that merely happen to contain "conan" stay
     # untouched - no bootout/no rm against /Library/LaunchDaemons outside our own.
@@ -1160,20 +1381,19 @@ cmd_purge_saves() {
     echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')]${NC} This action CANNOT be undone!"
     echo ""
 
-    local SAVES_DIR
-    SAVES_DIR="$(saves_dir_effective)"
-    validate_saves_dir_safety "${SAVES_DIR}"
+    local SAVES_TARGET
+    SAVES_TARGET="$(validate_saves_dir_safety "$(saves_dir_effective)")"
 
-    if [ ! -d "${SAVES_DIR}" ]; then
-        warn "No saves directory found at ${SAVES_DIR}"
+    if [ ! -d "${SAVES_TARGET}" ]; then
+        warn "No saves directory found at ${SAVES_TARGET}"
         warn "Nothing to delete."
         return 0
     fi
 
     log "The following will be PERMANENTLY DELETED:"
-    log "  Directory: ${SAVES_DIR}"
+    log "  Directory: ${SAVES_TARGET}"
     log "  Contents:"
-    ls -lah "${SAVES_DIR}/" 2>/dev/null | tail -n +2 | while read line; do
+    ls -lah "${SAVES_TARGET}/" 2>/dev/null | tail -n +2 | while read -r line; do
         log "    ${line}"
     done
     log ""
@@ -1196,7 +1416,7 @@ cmd_purge_saves() {
 
     log ""
     log "Deleting saves directory..."
-    rm -rf "${SAVES_DIR}"
+    rm -rf "${SAVES_TARGET}"
 
     log ""
     log "=== Game Saves Purged ==="

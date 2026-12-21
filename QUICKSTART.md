@@ -266,10 +266,10 @@ log in. Then do the **join test** from another device (Step 6) — that's the fu
 1. Copy the example into your own rules file:
 
 ```bash
-cp settings-override.example settings-override.ini
+cp settings-override.example data/server-files/settings-override.ini
 ```
 
-2. Open it: `nano settings-override.ini`. There is a line like:
+2. Open it: `nano data/server-files/settings-override.ini`. There is a line like:
 
 ```
 ;   HarvestAmountMultiplier=1.0

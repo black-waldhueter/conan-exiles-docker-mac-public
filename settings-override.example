@@ -1,7 +1,7 @@
 ; =============================================================================
 ; User game settings override — Conan Exiles Enhanced
 ; =============================================================================
-; Copy this file as  settings-override.ini  into the project folder and
+; Copy this file to  data/server-files/settings-override.ini  and
 ; enter your values. Applied automatically on every server start into
 ; data/server-files/ConanSandbox/Saved/Config/LinuxServer/ServerSettings.ini
 ; (overwrites the server's write-back value on every start).

@@ -98,7 +98,7 @@ Status/logs: `./run.sh schedule-status`, job transcripts in `./logs/`.
 Three ways to set your preferred values:
 
 1. **User override (recommended):** copy `settings-override.example` to
-   `settings-override.ini` in the project folder. Format: plain ini sections
+   `data/server-files/settings-override.ini`. Format: plain ini sections
    (`[ServerSettings]` + `key=value`). Applied automatically on **every start** —
    even after the server writes its own changes back on shutdown.
    `./run.sh settings` shows the path and current content; the runtime log
@@ -114,7 +114,7 @@ generated `ServerSettings.ini` — it contains every valid key with its current
 value. Copy the lines you want into the override. Frequently used keys ship
 pre-commented in `settings-override.example`.
 
-## Docker Hub## Docker Hub
+## Docker Hub
 
 `.github/workflows/dockerhub.yml` builds and pushes the runtime image on `v*` tags or manual dispatch:
 

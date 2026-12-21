@@ -25,7 +25,9 @@ services:
       # create_host_path: false = do NOT silently create a MISSING folder (otherwise:
       # empty world under the wrong path = apparent save-game loss)
       - type: bind
-        source: ${SAVES_DIR}
+        # Fallback keeps Option 3 (project-internal saves, SAVES_DIR="" +
+        # .env.saves-internal marker) from failing on a compose interpolation error
+        source: ${SAVES_DIR:-./data/saves}
         target: /mnt/conan/server/ConanSandbox/Saved
         bind:
           create_host_path: false

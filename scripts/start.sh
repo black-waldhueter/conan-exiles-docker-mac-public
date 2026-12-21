@@ -45,7 +45,12 @@ ini_upsert() {
     # $1 file, $2 section, $3 key, $4 value
     python3 - "$1" "$2" "$3" "$4" <<'PY'
 import sys, re, pathlib
-p = pathlib.Path(sys.argv[1]); sec, key, val = sys.argv[2], sys.argv[3], sys.argv[4]
+sec, key, val = sys.argv[2], sys.argv[3], sys.argv[4]
+# Injection guard: a line break in any part would smuggle extra lines into the INI.
+for part in (sec, key, val):
+    if '\n' in part or '\r' in part:
+        sys.exit("Value contains a line break - rejected")
+p = pathlib.Path(sys.argv[1])
 if not p.exists():
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("", encoding="utf-8")
@@ -155,7 +160,7 @@ fi
 
 
 # --- Binary proof before start (no silent loop) ---
-# V2 finding (verification 2026-11-14): the shipping binary ConanSandboxServer-Linux-Shipping
+# Shipping-binary note (verified 2026-11-14): ConanSandboxServer-Linux-Shipping
 # runs with cwd = server root (the native launcher changes
 # into the server root first, then starts the shipping binary) — shipping preferred,
 # fallback: any ConanSandboxServer* (the Steam launch config names the launcher).
@@ -310,34 +315,33 @@ PY
     rt_log "Settings-Override angewendet: ${APPLIED} Einträge aus $(basename "${SETTINGS_OVERRIDE}")"
 fi
 
-if [ "${CONAN_RCON_ENABLED:-false}" = "true" ]; then
-    # Fail-fast (review 12/2026): RCON without a password used to stay enabled
-    # with the port open to the outside. From here: an error instead of an open door.
-    # Actually close the fail-fast gap (review 12/2026 MED-1): a persisted
-    # Game.ini could hold RconEnabled=1 + an old password — off means off.
-    if [ -z "${CONAN_RCON_PASSWORD:-}" ]; then
-        rt_log "FEHLER: CONAN_RCON_ENABLED=true, aber CONAN_RCON_PASSWORD leer - schalte RCON ab (RconEnabled=0) statt den Container abzubrechen (ein Exit hier wuerde mit restart: unless-stopped einen Restart-Loop erzeugen)."
-        ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 0
-    fi
+if [ "${CONAN_RCON_ENABLED:-false}" != "true" ]; then
+    ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 0
+elif [ -z "${CONAN_RCON_PASSWORD:-}" ]; then
+    # Fail-fast: RCON enabled without a password stays OFF. Deliberately NOT
+    # an exit: with restart: unless-stopped an exit would loop - the server
+    # keeps running without RCON (RconEnabled=0, no password written).
+    # An old persisted Game.ini with RconEnabled=1 is corrected here on every start.
+    rt_log "RCON deaktiviert (CONAN_RCON_ENABLED=true, aber CONAN_RCON_PASSWORD leer) - RconEnabled=0."
+    ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 0
+else
     ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 1
     ini_upsert "${CFG}/Game.ini" RconPlugin RconPassword "${CONAN_RCON_PASSWORD}"
     ini_upsert "${CFG}/Game.ini" RconPlugin RconPort "${RCON_PORT:-25575}"
     rt_log "RCON aktiviert (Port ${RCON_PORT:-25575}, nur localhost-Publish via compose)."
-else
-    ini_upsert "${CFG}/Game.ini" RconPlugin RconEnabled 0
 fi
 
 
 rt_log "INI-Config gesetzt (Saves: ${SERVER_DIR}/ConanSandbox/Saved)."
 
 # --- Start (native; x86_64 via Rosetta) ---
-# V4 finding: the server expects SIGINT for a clean shutdown
+# The server expects SIGINT for a clean shutdown
 # (APP_STOP_SIGNAL="INT") - game_0.db (SQLite) needs it, otherwise
 # there is a corruption risk. docker stop sends SIGTERM to start.sh (PID 1).
-# Review 12/2026: ${!} behind a pipe is the tee PID, not the one of the
-# server. New: server in its own session (setsid), logging via FIFO;
+# A ${!} behind a pipe is the tee PID, not the one of the server, so the
+# server runs in its own session (setsid), logging via FIFO;
 # the SIGINT goes to the real server process group, not to tee.
-rt_log "Starte ${EXEC_PATH} (args: -server -port/-queryport + ${CONAN_SERVER_ARGS:--log})..."
+rt_log "Starte ${EXEC_PATH} (args: -server -port/-queryport + Server-Args, siehe unten)..."
 set +e
 LOG_FIFO_DIR="$(mktemp -d "/tmp/conan-log.XXXXXX")"
 chmod 700 "${LOG_FIFO_DIR}"
@@ -345,10 +349,15 @@ LOG_FIFO="${LOG_FIFO_DIR}/log.fifo"
 mkfifo -m 600 "${LOG_FIFO}"
 tee -a "${RUNTIME_LOG}" < "${LOG_FIFO}" &
 TEE_PID=$!
+# Break the extra server args into a proper word array (no unquoted
+# expansion left to the shell; default: '-log').
+SERVER_ARGS=()
+read -ra SERVER_ARGS <<< "${CONAN_SERVER_ARGS:--log}"
+rt_log "Zusaetzliche Server-Args: ${SERVER_ARGS[*]}"
 # setsid is always present in the Debian image; without its own process group
-# clean signal forwarding would not be guaranteed (review 12/2026 MED-3).
+# clean signal forwarding would not be guaranteed.
 command -v setsid >/dev/null 2>&1 || { rt_log "FEHLER: setsid fehlt - kein sicheres Signal-Handling moeglich."; exit 1; }
-setsid "${EXEC_PATH}" "${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}" -server -port="${GAME_PORT:-7777}" -queryport="${QUERY_PORT:-27016}" ${CONAN_SERVER_ARGS:--log} > "${LOG_FIFO}" 2>&1 &
+setsid "${EXEC_PATH}" "${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}" -server -port="${GAME_PORT:-7777}" -queryport="${QUERY_PORT:-27016}" "${SERVER_ARGS[@]}" > "${LOG_FIFO}" 2>&1 &
 SERVER_PID=$!
 
 server_group_up() { kill -0 "-${SERVER_PID}" 2>/dev/null || kill -0 "${SERVER_PID}" 2>/dev/null; }
@@ -375,7 +384,7 @@ trap graceful_shutdown TERM INT
 wait "${SERVER_PID}" 2>/dev/null
 MAIN_EXIT=$?
 # If the stop signal arrived during the wait, the trap has saved the real exit
-# code of the server in EXIT_CODE (review finding). The leader can end earlier
+# code of the server in EXIT_CODE. The leader can end earlier
 # than the group with the ConanSandboxServer.sh wrapper (without exec) —
 # which is why we additionally wait for the whole group.
 EXIT_CODE="${EXIT_CODE:-${MAIN_EXIT}}"
@@ -387,7 +396,7 @@ for i in $(seq 1 180); do
 done
 trap - TERM INT
 # tee gets EOF as soon as the server (last writer) is gone; briefly
-# drain so the last log lines get flushed (review finding).
+# drain so the last log lines get flushed.
 for i in $(seq 1 10); do
     kill -0 "${TEE_PID}" 2>/dev/null || break
     sleep 0.2
